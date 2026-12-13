@@ -1,8 +1,7 @@
-
 import React, { useRef, useState } from 'react';
-// Added Loader2 to the imports from lucide-react
-import { X, Download, Copy, Check, Share2, ZoomIn, ZoomOut, Loader2 } from 'lucide-react';
+import { X, Download, Check, Share2, ZoomIn, ZoomOut, Loader2 } from 'lucide-react';
 import html2canvas from 'html2canvas';
+import { useTranslation, TranslationKeys } from '../contexts/LanguageContext';
 
 interface ShareModalProps {
   isOpen: boolean;
@@ -16,159 +15,157 @@ interface ShareModalProps {
 }
 
 const ShareModal: React.FC<ShareModalProps> = ({ isOpen, onClose, verse }) => {
+  const { t } = useTranslation();
   const shareRef = useRef<HTMLDivElement>(null);
-  const [copied, setCopied] = useState(false);
   const [theme, setTheme] = useState<'emerald' | 'dark' | 'amber'>('emerald');
   const [imgFontSize, setImgFontSize] = useState(32);
   const [isSaving, setIsSaving] = useState(false);
+  const [copiedNotice, setCopiedNotice] = useState(false);
 
   const handleDownload = async () => {
     if (!shareRef.current) return;
     try {
       setIsSaving(true);
       const canvas = await html2canvas(shareRef.current, {
-        scale: 3, // Higher resolution
+        scale: 3,
         useCORS: true,
         backgroundColor: null,
       });
-      
+
       const imgData = canvas.toDataURL('image/jpeg', 0.95);
-      const fileName = `Iqro_Quran_Digital_${verse.surah.replace(/\s+/g, '_')}_Ayat_${verse.ayah}.jpg`;
-      
       const link = document.createElement('a');
       link.href = imgData;
-      link.download = fileName;
-      document.body.appendChild(link);
+      link.download = `Iqro_Digital_${verse.surah}_${verse.ayah}.jpg`;
       link.click();
-      document.body.removeChild(link);
     } catch (err) {
-      console.error("Save image error:", err);
-      alert("Failed to save image. Please check permissions.");
+      console.error('Save error:', err);
     } finally {
       setIsSaving(false);
     }
   };
 
   const handleNativeShare = async () => {
-    const text = `${verse.arabic}\n\n"${verse.translation}"\n(QS. ${verse.surah}: ${verse.ayah})\n\nShared via IQRO Quran Digital`;
+    const text = `${verse.arabic}\n\n"${verse.translation}"\n(QS. ${verse.surah}: ${verse.ayah})\n\nShare via Iqro Quran Digital | by Te_eR™ Inovative`;
     if (navigator.share) {
       try {
         await navigator.share({
-          title: `Ayah Share: ${verse.surah}`,
+          title: t('iqroQuranDigital' as TranslationKeys),
           text: text,
+          url: window.location.href,
         });
-      } catch (err) {
-        console.error("Native share failed:", err);
-      }
+      } catch (e) {}
     } else {
-      // Fallback: Copy to clipboard
       navigator.clipboard.writeText(text);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-      alert("Share API not supported on this browser. Content copied to clipboard.");
+      setCopiedNotice(true);
+      setTimeout(() => setCopiedNotice(false), 2500);
     }
   };
 
   const themes = {
-    emerald: 'bg-emerald-700 text-white',
+    emerald: 'bg-[#036666] text-white',
     dark: 'bg-slate-950 text-white border-2 border-slate-800',
-    amber: 'bg-amber-50 text-slate-900 border-2 border-amber-200'
+    amber: 'bg-[#FDFBF7] text-slate-900 border-2 border-amber-200',
   };
 
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-300">
-      <div className="bg-white dark:bg-slate-900 rounded-[2.5rem] w-full max-w-xl overflow-hidden shadow-[0_0_100px_rgba(0,0,0,0.5)] border border-slate-100 dark:border-slate-800">
-        <div className="p-8 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
-          <div>
-            <h3 className="font-black text-2xl">Bagikan Ayat</h3>
-            <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mt-1">Simpan sebagai gambar atau teks</p>
-          </div>
-          <button onClick={onClose} className="p-3 bg-slate-100 dark:bg-slate-800 rounded-2xl hover:bg-red-500 hover:text-white transition-all">
-            <X size={24} />
+    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fade-in">
+      <div className="bg-white dark:bg-dark-blue-card rounded-3xl w-full max-w-lg overflow-hidden shadow-2xl">
+        <div className="p-6 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+          <h3 className="font-bold text-xl text-emerald-dark dark:text-white">
+            {t('shareAyah' as TranslationKeys)}
+          </h3>
+          <button
+            onClick={onClose}
+            aria-label={t('close' as TranslationKeys)}
+            className="p-2 bg-slate-100 dark:bg-slate-800 rounded-xl min-h-[44px] min-w-[44px]"
+          >
+            <X size={20} />
           </button>
         </div>
 
-        <div className="p-8 overflow-y-auto max-h-[70vh]">
-          {/* Card Preview */}
-          <div 
+        <div className="p-6 overflow-y-auto max-h-[70vh]">
+          <div
             ref={shareRef}
-            className={`p-12 rounded-[2rem] mb-10 shadow-2xl ${themes[theme]} transition-all duration-500 min-h-[450px] flex flex-col justify-center text-center relative overflow-hidden`}
+            className={`p-10 rounded-2xl mb-8 shadow-xl ${themes[theme]} text-center relative overflow-hidden`}
           >
-            <div className="absolute top-0 left-0 w-full h-1 bg-white/20"></div>
-            <p 
-              className="font-quran mb-10 leading-[2] tracking-wide" 
-              style={{ fontSize: `${imgFontSize}px`, color: theme === 'amber' ? 'black' : 'white' }}
+            <p
+              className="font-arabic mb-8 leading-[2.5]"
+              style={{
+                fontSize: `${imgFontSize}px`,
+                color: theme === 'amber' ? '#036666' : 'white',
+              }}
               dir="rtl"
             >
               {verse.arabic}
             </p>
-            <p className="text-lg font-bold opacity-90 italic leading-relaxed mb-10">
-              "{verse.translation}"
-            </p>
-            <div className="flex items-center justify-center gap-6 mt-auto">
-              <div className="h-[2px] bg-current opacity-20 flex-1"></div>
-              <p className="text-xs font-black uppercase tracking-[0.3em] px-4">
+            <p className="text-base font-bold italic mb-8 opacity-90">"{verse.translation}"</p>
+            <div className="flex flex-col items-center gap-2 mt-auto">
+              <p className="text-[10px] font-black uppercase tracking-widest">
                 QS. {verse.surah}: {verse.ayah}
               </p>
-              <div className="h-[2px] bg-current opacity-20 flex-1"></div>
+              <div className="h-[1px] bg-current opacity-20 w-24"></div>
+              <p className="text-[9px] font-bold opacity-60">
+                Share via Iqro Quran Digital | by Te_eR™ Inovative
+              </p>
             </div>
           </div>
 
-          <div className="space-y-8">
-            <div className="flex flex-wrap items-center justify-between gap-6">
-              <div>
-                <p className="text-xs font-black text-slate-400 uppercase tracking-widest mb-4">Pilih Tema Kartu</p>
-                <div className="flex gap-4">
-                  {(Object.keys(themes) as Array<keyof typeof themes>).map((t) => (
-                    <button 
-                      key={t}
-                      onClick={() => setTheme(t)}
-                      className={`w-12 h-12 rounded-2xl border-4 transition-all ${theme === t ? 'border-emerald-500 scale-110 shadow-lg' : 'border-transparent'} ${themes[t].split(' ')[0]}`}
-                    />
-                  ))}
-                </div>
+          <div className="space-y-6">
+            <div className="flex items-center justify-between">
+              <div className="flex gap-3">
+                {(Object.keys(themes) as Array<keyof typeof themes>).map((themeKey) => (
+                  <button
+                    key={themeKey}
+                    onClick={() => setTheme(themeKey)}
+                    className={`w-8 h-8 rounded-full border-2 transition-all ${
+                      theme === themeKey ? 'border-emerald-500 scale-110' : 'border-transparent'
+                    } ${themes[themeKey].split(' ')[0]} min-h-[44px] min-w-[44px]`}
+                    aria-label={`${t('selectTheme' as TranslationKeys)} ${themeKey}`}
+                  />
+                ))}
               </div>
-
-              <div>
-                <p className="text-xs font-black text-slate-400 uppercase tracking-widest mb-4">Ukuran Font Arab</p>
-                <div className="flex items-center gap-2 bg-slate-100 dark:bg-slate-800 p-2 rounded-2xl">
-                   <button onClick={() => setImgFontSize(Math.max(20, imgFontSize - 4))} className="p-2 hover:bg-white dark:hover:bg-slate-700 rounded-xl"><ZoomOut size={18}/></button>
-                   <span className="w-10 text-center font-black text-sm">{imgFontSize}</span>
-                   <button onClick={() => setImgFontSize(Math.min(80, imgFontSize + 4))} className="p-2 hover:bg-white dark:hover:bg-slate-700 rounded-xl"><ZoomIn size={18}/></button>
-                </div>
+              <div className="flex items-center gap-2 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
+                <button
+                  onClick={() => setImgFontSize(Math.max(20, imgFontSize - 4))}
+                  className="p-1.5 rounded-lg min-h-[44px] min-w-[44px]"
+                  aria-label={t('decreaseFontSize' as TranslationKeys)}
+                >
+                  <ZoomOut size={14} />
+                </button>
+                <span className="w-6 text-center font-black text-xs">{imgFontSize}</span>
+                <button
+                  onClick={() => setImgFontSize(Math.min(60, imgFontSize + 4))}
+                  className="p-1.5 rounded-lg min-h-[44px] min-w-[44px]"
+                  aria-label={t('increaseFontSize' as TranslationKeys)}
+                >
+                  <ZoomIn size={14} />
+                </button>
               </div>
             </div>
 
-            <div className="flex gap-3">
-              <button 
+            {copiedNotice && (
+              <div className="flex items-center justify-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-900/30 py-2 rounded-xl">
+                <Check size={14} />
+                <span>{t('linkCopied' as TranslationKeys)}</span>
+              </div>
+            )}
+
+            <div className="flex gap-2">
+              <button
                 onClick={handleDownload}
                 disabled={isSaving}
-                className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white font-black py-4 rounded-2xl flex items-center justify-center gap-3 transition-all shadow-xl shadow-emerald-600/20 active:scale-95 disabled:opacity-50"
+                className="flex-1 bg-emerald-600 text-white font-bold py-3 rounded-xl flex items-center justify-center gap-2 shadow-md disabled:opacity-50 text-sm min-h-[44px]"
               >
-                {isSaving ? <Loader2 className="animate-spin" size={20} /> : <Download size={20} />} 
-                Simpan Gambar
+                {isSaving ? <Loader2 className="animate-spin" size={18} /> : <Download size={18} />}{' '}
+                {t('save' as TranslationKeys)}
               </button>
-              
-              <button 
+              <button
                 onClick={handleNativeShare}
-                className="p-4 bg-blue-600 text-white rounded-2xl hover:bg-blue-700 transition-all shadow-md active:scale-95"
-                title="Share"
+                className="flex-1 bg-gold-dark text-white font-bold py-3 rounded-xl flex items-center justify-center gap-2 shadow-md text-sm min-h-[44px]"
               >
-                <Share2 size={24} />
-              </button>
-
-              <button 
-                onClick={() => {
-                   navigator.clipboard.writeText(`${verse.arabic}\n\n"${verse.translation}"\n(QS. ${verse.surah}: ${verse.ayah})`);
-                   setCopied(true);
-                   setTimeout(() => setCopied(false), 2000);
-                }}
-                className="p-4 bg-slate-100 dark:bg-slate-800 rounded-2xl hover:bg-emerald-500 hover:text-white transition-all shadow-sm"
-                title="Salin Teks"
-              >
-                {copied ? <Check size={24} className="text-emerald-400" /> : <Copy size={24} />}
+                <Share2 size={18} /> {t('shareButton' as TranslationKeys)}
               </button>
             </div>
           </div>
