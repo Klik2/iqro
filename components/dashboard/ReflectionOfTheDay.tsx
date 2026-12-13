@@ -1,0 +1,387 @@
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { Link } from 'react-router-dom';
+import { Sparkles, Share2, RefreshCw, BookOpen, Loader2, Volume2, Play, Pause } from 'lucide-react';
+import { fetchRandomAyah, RandomAyahResult } from '../../services/quranService';
+import { useTranslation, TranslationKeys } from '../../contexts/LanguageContext';
+import ShareModal from '../ShareModal';
+import { ErrorMessage } from '../ui/Feedback';
+import {
+  getQuranEditionForLanguage,
+  needsDynamicMeaningTranslation,
+  translateQuranMeaning,
+} from '../../utils/quranTranslations';
+import { resolveAccentLocale, speakWithWebSpeech, stopWebSpeech } from '../../utils/webSpeech';
+import {
+  buildQuranAyahAudioCandidates,
+  playAudioWithFallback,
+  safePlayMedia,
+} from '../../utils/mediaPlayback';
+
+const DAILY_REFLECTION_STORAGE_KEY = 'daily_reflection_ayah';
+
+function getTodayDateKey(): string {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+const ReflectionOfTheDay: React.FC = () => {
+  const { t, currentLanguage } = useTranslation();
+  const [reflection, setReflection] = useState<RandomAyahResult | null>(null);
+  const [dynamicMeaning, setDynamicMeaning] = useState<string>('');
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [isShareOpen, setIsShareOpen] = useState(false);
+  const [isSpeakingTranslation, setIsSpeakingTranslation] = useState(false);
+  const [isPlayingAyah, setIsPlayingAyah] = useState(false);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const audioSessionRef = useRef(0);
+
+  useEffect(() => {
+    return () => {
+      audioSessionRef.current += 1;
+      audioRef.current?.pause();
+      audioRef.current = null;
+      stopWebSpeech();
+    };
+  }, []);
+
+  const stopAyahAudio = useCallback(() => {
+    audioSessionRef.current += 1;
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current = null;
+    }
+    setIsPlayingAyah(false);
+  }, []);
+
+  const loadReflection = useCallback(async (forceRandom: boolean = false) => {
+    const todayKey = getTodayDateKey();
+    const targetEdition = getQuranEditionForLanguage(currentLanguage);
+    let cachedAyahNumber: number | undefined;
+
+    stopAyahAudio();
+
+    if (!forceRandom) {
+      try {
+        const cachedRaw = localStorage.getItem(DAILY_REFLECTION_STORAGE_KEY);
+        if (cachedRaw) {
+          const cached = JSON.parse(cachedRaw);
+          if (cached?.date === todayKey && cached?.ayah?.arabic) {
+            cachedAyahNumber = cached.ayah.number;
+            const hasRequestedEdition =
+              targetEdition === 'id.indonesian' ||
+              targetEdition === 'en.sahih' ||
+              cached.ayah.translationEdition === targetEdition;
+            if (hasRequestedEdition) {
+              const ayahWithAudio: RandomAyahResult = {
+                ...cached.ayah,
+                audio:
+                  cached.ayah.audio ||
+                  `https://cdn.islamic.network/quran/audio/128/ar.alafasy/${cached.ayah.number}.mp3`,
+              };
+              setReflection(ayahWithAudio);
+              setLoading(false);
+              return;
+            }
+          }
+        }
+      } catch {
+        // Ignore invalid cache and fetch fresh
+      }
+    }
+
+    try {
+      if (forceRandom) {
+        setRefreshing(true);
+      } else {
+        setLoading(true);
+      }
+      setError(null);
+
+      const ayahData = await fetchRandomAyah(
+        forceRandom ? undefined : cachedAyahNumber,
+        targetEdition
+      );
+      setReflection(ayahData);
+      try {
+        localStorage.setItem(
+          DAILY_REFLECTION_STORAGE_KEY,
+          JSON.stringify({ date: todayKey, ayah: ayahData })
+        );
+      } catch {
+        // Ignore storage quota issues
+      }
+    } catch (err: any) {
+      console.error('Failed to fetch Reflection of the Day:', err);
+      setError(err?.message || t('failedToLoadReflection' as TranslationKeys));
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, [currentLanguage, stopAyahAudio, t]);
+
+  useEffect(() => {
+    void loadReflection(false);
+  }, [loadReflection]);
+
+  useEffect(() => {
+    if (!reflection || !needsDynamicMeaningTranslation(currentLanguage)) {
+      setDynamicMeaning('');
+      return;
+    }
+    let cancelled = false;
+    void translateQuranMeaning(
+      `reflection_${reflection.number}`,
+      reflection.translationEn,
+      currentLanguage
+    ).then((translated) => {
+      if (!cancelled) setDynamicMeaning(translated);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [reflection, currentLanguage]);
+
+  const displayedTranslation = reflection
+    ? needsDynamicMeaningTranslation(currentLanguage) && dynamicMeaning
+      ? dynamicMeaning
+      : currentLanguage === 'id'
+      ? reflection.translationId
+      : currentLanguage === 'en'
+      ? reflection.translationEn
+      : reflection.translationLocalized || reflection.translationEn
+    : '';
+
+  const handleTogglePlayAyah = () => {
+    if (!reflection) return;
+    stopWebSpeech();
+    setIsSpeakingTranslation(false);
+
+    if (audioRef.current && isPlayingAyah) {
+      audioSessionRef.current += 1;
+      audioRef.current.pause();
+      setIsPlayingAyah(false);
+      return;
+    }
+
+    if (audioRef.current && !isPlayingAyah && audioRef.current.src) {
+      void safePlayMedia(audioRef.current, () => setIsPlayingAyah(false));
+      return;
+    }
+
+    const sessionId = ++audioSessionRef.current;
+    const candidates = buildQuranAyahAudioCandidates({
+      ayahNumber: reflection.number,
+      surahNumber: reflection.surahNumber,
+      ayahInSurah: reflection.numberInSurah,
+      preferredUrl: reflection.audio,
+    });
+
+    setIsPlayingAyah(true);
+    void playAudioWithFallback({
+      urls: candidates,
+      isCancelled: () => audioSessionRef.current !== sessionId,
+      onAudioCreated: (audio) => {
+        audioRef.current = audio;
+      },
+      onPlay: () => {
+        if (audioSessionRef.current === sessionId) {
+          setIsPlayingAyah(true);
+        }
+      },
+      onPause: () => {
+        if (audioSessionRef.current === sessionId) {
+          setIsPlayingAyah(false);
+        }
+      },
+      onEnded: () => {
+        if (audioSessionRef.current === sessionId) {
+          setIsPlayingAyah(false);
+        }
+      },
+      onAllFailed: () => {
+        if (audioSessionRef.current === sessionId) {
+          setIsPlayingAyah(false);
+        }
+      },
+    });
+  };
+
+  const handleToggleTranslationAudio = async () => {
+    if (!displayedTranslation) return;
+    if (isSpeakingTranslation) {
+      stopWebSpeech();
+      setIsSpeakingTranslation(false);
+      return;
+    }
+    audioSessionRef.current += 1;
+    audioRef.current?.pause();
+    setIsPlayingAyah(false);
+
+    const locale = await resolveAccentLocale({ selectedLangCode: currentLanguage });
+    await speakWithWebSpeech({
+      text: displayedTranslation,
+      lang: locale,
+      isArabic: locale.startsWith('ar'),
+      rate: locale.startsWith('ar') ? 0.88 : 0.95,
+      onStart: () => setIsSpeakingTranslation(true),
+      onEnd: () => setIsSpeakingTranslation(false),
+    });
+  };
+
+  return (
+    <>
+      <section
+        aria-label={t('reflectionOfTheDay' as TranslationKeys)}
+        className="bg-[#036666] dark:bg-[#054e4e] text-white p-4 sm:p-5 md:p-6 rounded-2xl shadow-md border border-[#0d9488] relative min-h-[200px] min-w-0"
+      >
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-[#024d4d] text-amber-300 flex items-center justify-center shrink-0">
+              <Sparkles size={20} />
+            </div>
+            <div className="min-w-0">
+              <h2 className="text-base sm:text-lg font-bold text-white leading-tight">
+                {t('reflectionOfTheDay' as TranslationKeys)}
+              </h2>
+              <p className="text-xs text-emerald-100 leading-snug">
+                {t('reflectionSubtitle' as TranslationKeys)}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => void loadReflection(true)}
+              disabled={loading || refreshing}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-full text-xs font-semibold bg-[#024d4d] hover:bg-[#013b3b] text-white transition-colors min-h-[44px] disabled:opacity-50"
+              aria-label={t('newReflection' as TranslationKeys)}
+              title={t('newReflection' as TranslationKeys)}
+            >
+              <RefreshCw size={15} className={refreshing ? 'animate-spin' : ''} />
+              <span className="hidden sm:inline">{t('newReflection' as TranslationKeys)}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void handleToggleTranslationAudio()}
+              disabled={!displayedTranslation || loading}
+              className={`p-2 rounded-full transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center disabled:opacity-50 ${
+                isSpeakingTranslation
+                  ? 'bg-amber-400 text-slate-900'
+                  : 'bg-[#024d4d] hover:bg-[#013b3b] text-white'
+              }`}
+              aria-label={t('listenTranslation' as TranslationKeys)}
+              title={t('listenTranslation' as TranslationKeys)}
+            >
+              <Volume2 size={20} />
+            </button>
+
+            <button
+              type="button"
+              onClick={handleTogglePlayAyah}
+              disabled={!reflection || loading || !!error}
+              className={`p-2.5 rounded-full transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center shadow-sm disabled:opacity-50 ${
+                isPlayingAyah
+                  ? 'bg-amber-400 text-slate-950'
+                  : 'bg-[#024d4d] hover:bg-[#013b3b] text-white'
+              }`}
+              aria-label={
+                isPlayingAyah
+                  ? t('pauseAyahAudio' as TranslationKeys)
+                  : t('playAyahAudio' as TranslationKeys)
+              }
+              title={
+                isPlayingAyah
+                  ? t('pauseAyahAudio' as TranslationKeys)
+                  : t('playAyahAudio' as TranslationKeys)
+              }
+            >
+              {isPlayingAyah ? <Pause size={20} /> : <Play size={20} />}
+            </button>
+          </div>
+        </div>
+
+        <div className="mt-4">
+          {loading ? (
+            <div className="flex justify-center items-center h-32">
+              <Loader2 className="animate-spin text-white" size={28} />
+            </div>
+          ) : error && !reflection ? (
+            <div className="space-y-3">
+              <ErrorMessage message={error} />
+              <button
+                type="button"
+                onClick={() => loadReflection(true)}
+                className="px-4 py-2 rounded-xl bg-white/25 hover:bg-white/40 text-white text-sm font-semibold transition min-h-[44px]"
+              >
+                {t('tryAgain' as TranslationKeys)}
+              </button>
+            </div>
+          ) : reflection ? (
+            <div className="space-y-3.5">
+              <div className="flex items-center justify-between flex-wrap gap-2">
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-white/20 text-white max-w-full break-words">
+                  <BookOpen size={14} className="shrink-0" />
+                  QS. {reflection.surahEnglishName} ({reflection.surahName}): {reflection.numberInSurah}
+                </span>
+              </div>
+
+              <p
+                dir="rtl"
+                lang="ar"
+                className="font-arabic text-2xl sm:text-3xl text-right text-white my-2 leading-[2.45] break-words"
+              >
+                {reflection.arabic}
+              </p>
+
+              <blockquote className="text-xs sm:text-sm md:text-base text-white/95 italic border-l-4 border-amber-300 pl-3.5 py-1 leading-relaxed break-words">
+                "{displayedTranslation}"
+              </blockquote>
+
+              <div className="pt-2 flex flex-wrap items-center justify-between gap-3">
+                <Link
+                  to={`/surah/${reflection.surahNumber}`}
+                  className="bg-white/25 hover:bg-white/40 text-white font-bold py-2 px-4 rounded-full transition text-xs sm:text-sm min-h-[42px] inline-flex items-center gap-1.5"
+                >
+                  <BookOpen size={15} />
+                  <span>{t('readSurah' as TranslationKeys)}</span>
+                </Link>
+
+                <button
+                  type="button"
+                  onClick={() => setIsShareOpen(true)}
+                  className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs sm:text-sm shadow-sm transition min-h-[42px]"
+                  aria-label={t('shareReflection' as TranslationKeys)}
+                >
+                  <Share2 size={15} />
+                  <span>{t('shareReflection' as TranslationKeys)}</span>
+                </button>
+              </div>
+            </div>
+          ) : null}
+        </div>
+      </section>
+
+      {reflection && (
+        <ShareModal
+          isOpen={isShareOpen}
+          onClose={() => setIsShareOpen(false)}
+          verse={{
+            arabic: reflection.arabic,
+            translation: displayedTranslation,
+            surah: reflection.surahEnglishName,
+            ayah: reflection.numberInSurah,
+          }}
+        />
+      )}
+    </>
+  );
+};
+
+export default ReflectionOfTheDay;
