@@ -1,0 +1,33 @@
+{
+  "id": "/",
+  "name": "IQRO Quran Digital",
+  "short_name": "IQRO Quran",
+  "description": "Light of life for humanity. Learn Iqro Vol. 1–6, read Al-Qur'an Mushaf, listen to Murotal, Tajwid, and Tafsir offline.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#FDFBF7",
+  "theme_color": "#036666",
+  "orientation": "portrait-primary",
+  "categories": ["education", "books"],
+  "icons": [
+    {
+      "src": "/assets/aistudio/IQRO_Quran_logo_1848fd23.jpg",
+      "sizes": "192x192",
+      "type": "image/jpeg",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/aistudio/IQRO_Quran_logo_1848fd23.jpg",
+      "sizes": "512x512",
+      "type": "image/jpeg",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/iqro-quran-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
