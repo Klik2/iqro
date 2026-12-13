@@ -1,450 +1,922 @@
 
 import React, { useState, useEffect } from 'react';
-import { HashRouter as Router, Routes, Route, Link, useLocation } from 'react-router-dom';
-import { 
-  Home, Book, Music, Mic, Heart, BookOpen, Menu, X, LayoutGrid, TrendingUp, Sparkles, BookMarked, Play, Pause, List, RefreshCw, ChevronUp, ChevronDown, Shield, FileText, HelpCircle
-} from 'lucide-react';
-import SurahList from '@/components/SurahList';
-import SurahReader from '@/components/SurahReader';
-import JuzReader from '@/components/JuzReader';
-import AudioPlayer from '@/components/AudioPlayer';
-import IqroModule from '@/components/IqroModule';
-import DoaModule from '@/components/DoaModule';
-import TafsirModule from '@/components/TafsirModule';
-import RecordingModule from '@/components/RecordingModule';
-import SettingsMenu from '@/components/SettingsMenu';
-import Footer from '@/components/Footer';
-import { PrivacyPolicy, FAQ } from '@/components/LegalPages';
-import { fetchDailyAyah } from '@/services/quranService';
-import { formatHonorifics } from '@/utils/honorifics';
+import { HashRouter, Routes, Route, useLocation, Link, Navigate, Outlet } from 'react-router-dom';
+import { motion, AnimatePresence } from 'framer-motion';
+import { HomeIcon, BookOpen, Mic, Headphones, BookHeart, Menu, X, Cog, Bookmark, Mail, Heart, HeartHandshake, ShieldCheck, FileText, HelpCircle, Users, Accessibility, Award, Download, BarChart3, GraduationCap, ChevronDown, Music, Tv, Globe, Sparkles, Box } from 'lucide-react'; // Import icons
+
+import { ThemeProvider, useTheme } from './contexts/ThemeContext';
+import { BookmarkProvider } from './contexts/BookmarkContext';
+import { UIProvider, useUI } from './contexts/UIContext';
+import { LanguageProvider, useTranslation, TranslationKeys } from './contexts/LanguageContext'; // NEW: Import TranslationKeys
+import { PopupProvider, usePopup } from './contexts/PopupContext';
+import { ApiHealthProvider } from './contexts/ApiHealthContext'; // NEW IMPORT
+import { PiAuthProvider, usePiAuth } from './contexts/PiAuthContext';
+import { FirebaseProvider, useFirebase } from './contexts/FirebaseContext';
+import { UserAccountProvider, useUserAccount } from './contexts/UserAccountContext';
+
+import Dashboard from './pages/Dashboard';
+import Mushaf from './pages/Mushaf';
+import SurahDetail from './pages/SurahDetail';
+import JuzDetail from './pages/JuzDetail';
+import Iqro from './pages/Iqro';
+import IqroDetail from './pages/IqroDetail';
+import Rekam from './pages/Rekam'; // Rekam now uses RecordingModule internally
+import Murotal from './pages/Murotal';
+import Tafsir from './pages/Tafsir';
+import DoaPage from './pages/Doa';
+import Bookmarks from './pages/Bookmarks';
+import ScrollButtons from './components/ui/ScrollButtons';
+import SettingsDropdown from './components/SettingsDropdown';
+import ReadingModeExitButton from './components/ui/ReadingModeExitButton';
+import Welcome from './pages/Welcome';
+import Login from './pages/Login';
+import PrivacyPolicy from './pages/PrivacyPolicy';
+import TermsOfService from './pages/TermsOfService';
+import FAQ from './pages/FAQ';
+import PopupEntry from './pages/PopupEntry';
+import FamilyPrayerPopup from './components/ui/FamilyPrayerPopup';
+import SetoranBerhadiah from './pages/SetoranBerhadiah'; // Import new SetoranBerhadiah page
+import CertificatePage from './pages/CertificatePage'; // NEW IMPORT
+import AdminStats from './pages/AdminStats';
+import AdminLogin from './pages/AdminLogin';
+import Donation from './pages/Donation';
+import ProgresBelajar from './pages/ProgresBelajar';
+import GuruNgaji from './pages/GuruNgaji';
+import IqroSignIn from './pages/IqroSignIn';
+import IqroAdminUsers from './pages/IqroAdminUsers';
+import Review from './pages/Review';
+import AiLab from './pages/AiLab';
+import Makhraj3D from './pages/Makhraj3D';
+import OfflineIndicator from './components/ui/OfflineIndicator';
+import MenuGuideModal, { MenuGuideTab } from './components/ui/MenuGuideModal';
+
+// Custom Emoji Icon component for 🗣️
+const SpeakingHeadIcon: React.FC<{ className?: string }> = ({ className }) => (
+    <span role="img" aria-label="Belajar Iqro" className={className}>
+        🗣️
+    </span>
+);
+
+// Inline crisp SVG emblem for BottomNav center "Belajar Iqro" button (zero broken img risk)
+const IqroBottomNavSvgIcon: React.FC<{ className?: string }> = ({ className }) => (
+  <svg
+    xmlns="http://www.w3.org/2000/svg"
+    viewBox="0 0 64 64"
+    fill="none"
+    aria-hidden="true"
+    className={className}
+  >
+    <defs>
+      <linearGradient id="iqroNavRingGrad" x1="6" y1="6" x2="58" y2="58" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stopColor="#38BDF8" />
+        <stop offset="50%" stopColor="#2DD4BF" />
+        <stop offset="100%" stopColor="#036666" />
+      </linearGradient>
+      <linearGradient id="iqroNavBookGrad" x1="16" y1="18" x2="48" y2="50" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stopColor="#036666" />
+        <stop offset="100%" stopColor="#065F46" />
+      </linearGradient>
+    </defs>
+    <circle cx="32" cy="32" r="29" fill="#FFFFFF" stroke="url(#iqroNavRingGrad)" strokeWidth="3.5" />
+    <path
+      d="M15 24.5C15 22.8 16.4 21.5 18.1 21.7C22.4 22.2 27.6 24.1 32 27.2C36.4 24.1 41.6 22.2 45.9 21.7C47.6 21.5 49 22.8 49 24.5V43.8C49 45.2 47.9 46.3 46.5 46.5C41.8 47.1 36.8 48.9 32 51.5C27.2 48.9 22.2 47.1 17.5 46.5C16.1 46.3 15 45.2 15 43.8V24.5Z"
+      fill="url(#iqroNavBookGrad)"
+      fillOpacity="0.12"
+      stroke="#036666"
+      strokeWidth="2.2"
+      strokeLinejoin="round"
+    />
+    <path d="M32 27.2V51.2" stroke="#D4AF37" strokeWidth="2.2" strokeLinecap="round" />
+    <path d="M23.5 23.5V35.5" stroke="#036666" strokeWidth="2.6" strokeLinecap="round" />
+    <path
+      d="M22.2 18.2C23.4 17.4 24.8 18.4 23.6 19.6C22.7 20.5 23.8 21.3 25 20.9"
+      stroke="#D4AF37"
+      strokeWidth="2"
+      strokeLinecap="round"
+    />
+    <path
+      d="M36 28.5C36 26.8 38.8 26.8 38.8 28.8C38.8 32 36.2 33.4 33.8 33.4C32.4 33.4 31.8 32.8 31 35.8C30.2 38.2 28.3 39.2 26.5 39.4"
+      stroke="#036666"
+      strokeWidth="2.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+    <circle cx="35.8" cy="23.5" r="1.4" fill="#D4AF37" />
+    <circle cx="39.2" cy="23.5" r="1.4" fill="#D4AF37" />
+    <path d="M43.2 24.2V35.5" stroke="#036666" strokeWidth="2.6" strokeLinecap="round" />
+  </svg>
+);
+
+
+interface ErrorBoundaryProps {
+  children: React.ReactNode;
+}
+
+interface ErrorBoundaryState {
+  hasError: boolean;
+  message: string;
+}
+
+class AppErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundaryState> {
+  declare props: Readonly<ErrorBoundaryProps>;
+  state: ErrorBoundaryState = { hasError: false, message: '' };
+
+  static getDerivedStateFromError(error: Error): ErrorBoundaryState {
+    return { hasError: true, message: error?.message || 'Unexpected error' };
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="min-h-screen flex items-center justify-center p-6 bg-soft-white dark:bg-dark-blue text-slate-900 dark:text-white">
+          <div className="max-w-md w-full bg-white dark:bg-dark-blue-card rounded-2xl border border-slate-200 dark:border-slate-700 p-6 shadow-md text-center space-y-4">
+            <h2 className="text-lg font-bold text-emerald-dark dark:text-emerald-light">
+              IQRO QURAN
+            </h2>
+            <p className="text-sm text-slate-600 dark:text-slate-300 break-words">
+              {this.state.message}
+            </p>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="px-4 py-2.5 rounded-xl bg-emerald-dark text-white text-sm font-bold hover:opacity-90 transition min-h-[44px]"
+            >
+              Reload
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 const App: React.FC = () => {
-  const [darkMode, setDarkMode] = useState(false);
-  const [isSidebarOpen, setIsSidebarOpen] = useState(false);
-  const [zoom, setZoom] = useState(1.0);
-  const [appLang, setAppLang] = useState('en'); // Default to ENG
-  const [isReadingMode, setIsReadingMode] = useState(false);
-  const [showScrollTop, setShowScrollTop] = useState(false);
+  return (
+    <AppErrorBoundary>
+      <ThemeProvider>
+        <LanguageProvider>
+          <UIProvider>
+            <FirebaseProvider>
+              <UserAccountProvider>
+                <BookmarkProvider>
+                  <PopupProvider>
+                    <ApiHealthProvider> {/* NEW: ApiHealthProvider */}
+                      <PiAuthProvider>
+                        <HashRouter>
+                          <AppRoutes />
+                        </HashRouter>
+                      </PiAuthProvider>
+                    </ApiHealthProvider>
+                  </PopupProvider>
+                </BookmarkProvider>
+              </UserAccountProvider>
+            </FirebaseProvider>
+          </UIProvider>
+        </LanguageProvider>
+      </ThemeProvider>
+    </AppErrorBoundary>
+  );
+};
+
+const AppRoutes: React.FC = () => {
+  const location = useLocation();
+  const [isLoggedIn, setIsLoggedIn] = useState<boolean | null>(null);
+  const [hasSeenWelcome, setHasSeenWelcome] = useState(sessionStorage.getItem('hasSeenWelcome') === 'true');
+  const { piUser, signOut } = usePiAuth();
+  const { firebaseUser, signOutFirebase } = useFirebase();
+  const { currentAccount, logoutAccount } = useUserAccount();
+  const isLoggingOutRef = React.useRef(false);
+
+  const isPrivateAdminRoute =
+    location.pathname === '/iqro-sign-in' || location.pathname === '/iqro-admin-users';
 
   useEffect(() => {
-    if (darkMode) {
-      document.documentElement.classList.add('dark');
-      document.body.className = 'bg-[#0f172a] text-[#f1f5f9] dark';
-    } else {
-      document.documentElement.classList.remove('dark');
-      document.body.className = 'bg-[#f8fafc] text-[#0f172a] light';
+    if (isLoggingOutRef.current) return;
+    const hasActiveAuthSession =
+      Boolean(piUser) || Boolean(currentAccount) || Boolean(firebaseUser);
+    if (hasActiveAuthSession) {
+      try {
+        if (localStorage.getItem('isLoggedIn') !== 'true') {
+          localStorage.setItem('isLoggedIn', 'true');
+        }
+      } catch {
+        // Ignore storage errors
+      }
     }
-  }, [darkMode]);
+    const loggedIn =
+      localStorage.getItem('isLoggedIn') === 'true' || hasActiveAuthSession;
+    setIsLoggedIn(loggedIn);
+  }, [piUser, currentAccount, firebaseUser]);
 
-  useEffect(() => {
-    if (isReadingMode) {
-      document.body.classList.add('reading-mode-active');
-    } else {
-      document.body.classList.remove('reading-mode-active');
+  const handleLogin = () => {
+    try {
+      localStorage.setItem('isLoggedIn', 'true');
+    } catch {
+      // Ignore storage errors
     }
-  }, [isReadingMode]);
+    setIsLoggedIn(true);
+  };
 
-  useEffect(() => {
-    const handleScroll = () => {
-      setShowScrollTop(window.scrollY > 300);
-    };
-    window.addEventListener('scroll', handleScroll);
-    return () => window.removeEventListener('scroll', handleScroll);
-  }, []);
-
-  const scrollToTop = () => window.scrollTo({ top: 0, behavior: 'smooth' });
-  const scrollToBottom = () => window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' });
-
-  const translations: any = {
-    en: {
-      dashboard: "Home",
-      mushaf: "Mushaf",
-      murottal: "Murottal",
-      iqro: "Iqro",
-      doa: "Doa",
-      recording: "Recording",
-      support: "Support Us",
-      privacy: "Privacy Policy",
-      terms: "Terms of Service",
-      faq: "FAQ",
-      greeting: "Assalamu'alaikum",
-      motivation: "Keep consistency in reading the Quran. Adorn your days with the soothing verses of divine revelation.",
-      startReading: "Start Reading",
-      ayahOfDay: "Ayat of the Day",
-      statsTitle: "Digital Mushaf Statistics",
-      totalSurah: "Total Surah",
-      totalAyah: "Total Ayah",
-      makkiyah: "Makkiyah",
-      madaniyah: "Madaniyah",
-      exitReading: "Exit Reading Mode"
-    },
-    id: {
-      dashboard: "Utama",
-      mushaf: "Mushaf",
-      murottal: "Murottal",
-      iqro: "Iqro",
-      doa: "Doa",
-      recording: "Recording",
-      support: "Support Us",
-      privacy: "Kebijakan Privasi",
-      terms: "Ketentuan Layanan",
-      faq: "FAQ",
-      greeting: "Assalamu'alaikum",
-      motivation: "Teruslah istiqomah membaca Al-Quran. Hiasi hari-hari Anda dengan lantunan wahyu Ilahi yang menentramkan jiwa.",
-      startReading: "Mulai Membaca",
-      ayahOfDay: "Ayat Hari Ini",
-      statsTitle: "Statistik Mushaf Digital",
-      totalSurah: "Total Surah",
-      totalAyah: "Total Ayat",
-      makkiyah: "Makkiyah",
-      madaniyah: "Madaniyah",
-      exitReading: "Keluar Mode Baca"
+  const handleLogout = async () => {
+    isLoggingOutRef.current = true;
+    try {
+      try {
+        await signOutFirebase();
+      } catch {
+        // Ignore if firebase was not active
+      }
+      await signOut();
+      logoutAccount();
+      localStorage.removeItem('isLoggedIn');
+      sessionStorage.removeItem('hasSeenFamilyPrayerPopup');
+      sessionStorage.removeItem('hasSeenMenuGuidePopup');
+      sessionStorage.removeItem('hasSeenWelcome');
+      setIsLoggedIn(false);
+    } finally {
+      window.setTimeout(() => {
+        isLoggingOutRef.current = false;
+      }, 100);
     }
   };
 
-  const t = translations[appLang];
-
-  const navItems = [
-    { name: t.dashboard, icon: <Home size={22} />, path: '/' },
-    { name: t.mushaf, icon: <Book size={22} />, path: '/mushaf' },
-    { name: t.murottal, icon: <Music size={22} />, path: '/audio' },
-    { name: t.iqro, icon: <LayoutGrid size={22} />, path: '/iqro' },
-    { name: t.doa, icon: <Heart size={22} />, path: '/doa' },
-    { name: t.recording, icon: <Mic size={22} />, path: '/record' },
-  ];
-
-  const legalItems = [
-    { name: t.support, icon: <Heart size={22} className="text-pink-500" />, path: 'https://sociabuzz.com/syukrankatsiron/tribe', external: true },
-    { name: t.privacy, icon: <Shield size={22} />, path: '/privacy' },
-    { name: t.terms, icon: <FileText size={22} />, path: '/privacy' }, // Reusing legal page placeholder
-    { name: t.faq, icon: <HelpCircle size={22} />, path: '/faq' },
-  ];
+  if (isPrivateAdminRoute) {
+    return (
+      <Routes>
+        <Route path="/iqro-sign-in" element={<IqroSignIn />} />
+        <Route path="/iqro-admin-users" element={<IqroAdminUsers />} />
+      </Routes>
+    );
+  }
 
   return (
-    <Router>
-      <div 
-        className={`min-h-screen transition-colors duration-300 flex flex-col md:flex-row overflow-x-hidden`}
-        style={{ fontSize: `${zoom * 16}px` }}
-      >
-        {/* Top Right Settings & Language Toggle */}
-        {!isReadingMode && (
-          <div className="fixed top-5 right-5 z-[60] flex items-center gap-3">
-             <div className="flex bg-white dark:bg-slate-800 p-1 rounded-xl shadow-xl border-2 border-slate-100 dark:border-slate-700">
-                <button 
-                  onClick={() => setAppLang('en')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-black transition-all ${appLang === 'en' ? 'bg-emerald-600 text-white' : 'text-slate-400'}`}
-                >
-                  ENG
-                </button>
-                <button 
-                  onClick={() => setAppLang('id')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-black transition-all ${appLang === 'id' ? 'bg-emerald-600 text-white' : 'text-slate-400'}`}
-                >
-                  ID
-                </button>
-             </div>
-             <SettingsMenu 
-              darkMode={darkMode} 
-              setDarkMode={setDarkMode} 
-              zoom={zoom} 
-              setZoom={setZoom} 
-              isReadingMode={isReadingMode}
-              setIsReadingMode={setIsReadingMode}
-              t={t}
-             />
-          </div>
-        )}
+    <AnimatePresence mode="wait">
+      {!hasSeenWelcome ? (
+        <motion.div
+          key="welcome"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.5 }}
+          className="h-full"
+        >
+          <Welcome onFinish={() => setHasSeenWelcome(true)} />
+        </motion.div>
+      ) : !isLoggedIn ? (
+        <motion.div
+          key="login"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.5 }}
+          className="h-full"
+        >
+          <Routes>
+            <Route path="/login" element={<Login onLogin={handleLogin} />} />
+            <Route path="*" element={<Navigate to="/login" />} />
+          </Routes>
+        </motion.div>
+      ) : (
+        <div className="h-full">
+          <Routes>
+            <Route element={<MainLayout isLoggedIn={isLoggedIn} handleLogout={handleLogout} />}>
+              <Route path="/" element={<Dashboard />} />
+              <Route path="/mushaf" element={<Mushaf />} />
+              <Route path="/surah/:number" element={<SurahDetail />} />
+              <Route path="/juz/:number" element={<JuzDetail />} />
+              <Route path="/iqro" element={<Iqro />} />
+              <Route path="/iqro/:levelNumber" element={<IqroDetail />} />
+              <Route path="/iqro/:levelNumber/certificate" element={<CertificatePage />} />
+              <Route path="/iqro/:levelNumber/certificate/:score" element={<CertificatePage />} />
+              <Route path="/murotal" element={<Murotal />} />
+              <Route path="/tafsir" element={<Tafsir />} />
+              <Route path="/doa" element={<DoaPage />} />
+              <Route path="/rekam" element={<Rekam />} />
+              <Route path="/ai-lab" element={<AiLab />} />
+              <Route path="/makhraj-3d" element={<Makhraj3D />} />
+              <Route path="/setoran-berhadiah" element={<SetoranBerhadiah />} /> {/* NEW ROUTE */}
+              <Route path="/progres-belajar" element={<ProgresBelajar />} />
+              <Route path="/guru-ngaji" element={<GuruNgaji />} />
+              <Route path="/bookmarks" element={<Bookmarks />} />
+              <Route path="/privacy" element={<PrivacyPolicy />} />
+              <Route path="/terms" element={<TermsOfService />} />
+              <Route path="/faq" element={<FAQ />} />
+              <Route path="/donation" element={<Donation />} />
+              <Route path="/donation/socialbuzz" element={<Donation />} />
+              <Route path="/review" element={<Review />} />
+              <Route path="/doa-keluarga" element={<PopupEntry />} />
+              <Route path="/admin/login" element={<AdminLogin />} />
+              <Route 
+                path="/admin/stats" 
+                element={
+                  localStorage.getItem('isAdminLoggedIn') === 'true' 
+                    ? <AdminStats /> 
+                    : <Navigate to="/admin/login" />
+                } 
+              />
+            </Route>
+            <Route path="*" element={<Navigate to="/" />} />
+          </Routes>
+        </div>
+      )}
+    </AnimatePresence>
+  );
+};
 
-        {/* Mobile Header */}
-        {!isReadingMode && (
-          <header className="md:hidden flex items-center justify-between p-5 bg-emerald-800 text-white sticky top-0 z-50 app-header shadow-2xl">
-            <div className="flex items-center gap-3">
-              <div className="p-2 bg-amber-500 rounded-xl shadow-inner">
-                 <BookOpen className="text-emerald-900" size={24} />
-              </div>
-              <span className="font-black text-xl tracking-tight">IQRO Digital</span>
-            </div>
-            <div className="flex items-center gap-3">
-              <button onClick={() => setIsSidebarOpen(!isSidebarOpen)} className="p-2.5 bg-emerald-700/50 rounded-xl mr-24">
-                <Menu size={24} />
-              </button>
-            </div>
-          </header>
-        )}
+interface MainLayoutProps {
+    isLoggedIn: boolean;
+    handleLogout: () => void;
+}
 
-        {/* Reading Mode Close Button */}
-        {isReadingMode && (
-          <button 
-            onClick={() => setIsReadingMode(false)}
-            className="fixed top-8 right-24 z-[100] p-4 bg-emerald-600 text-white rounded-2xl shadow-2xl hover:scale-110 active:scale-95 transition-all flex items-center gap-2 font-black"
+const MainLayout: React.FC<MainLayoutProps> = ({ isLoggedIn, handleLogout }) => {
+  const { theme } = useTheme();
+  const { isRTL } = useTranslation();
+  const { isReadingMode, zoom } = useUI();
+  const { names } = usePopup();
+  const [isSidebarOpen, setSidebarOpen] = useState(false);
+  const [isSettingsOpen, setSettingsOpen] = useState(false);
+  const [showFamilyPrayerPopup, setShowFamilyPrayerPopup] = useState(false);
+  const [isMenuGuideOpen, setMenuGuideOpen] = useState(false);
+  const [menuGuideTab, setMenuGuideTab] = useState<MenuGuideTab>('sidebar');
+  const location = useLocation();
+
+  const openMenuGuide = (tab: MenuGuideTab = 'sidebar') => {
+    setMenuGuideTab(tab);
+    setMenuGuideOpen(true);
+  };
+
+  const [installPrompt, setInstallPrompt] = useState<any>(null); // NEW: State for PWA install prompt
+
+  useEffect(() => {
+      const handler = (e: Event) => {
+          e.preventDefault();
+          setInstallPrompt(e);
+      };
+      const installedHandler = () => {
+          setInstallPrompt(null);
+      };
+      window.addEventListener('beforeinstallprompt', handler);
+      window.addEventListener('appinstalled', installedHandler);
+
+      return () => {
+          window.removeEventListener('beforeinstallprompt', handler);
+          window.removeEventListener('appinstalled', installedHandler);
+      };
+  }, []);
+
+  useEffect(() => {
+    const hasSeenFamily = sessionStorage.getItem('hasSeenFamilyPrayerPopup') === 'true';
+    const hasSeenGuide = sessionStorage.getItem('hasSeenMenuGuidePopup') === 'true';
+    const autoShowGuideAllowed = localStorage.getItem('iqro_menu_guide_auto_show') !== 'false';
+    const hasFamilyNames = names.length > 0;
+
+    if (hasFamilyNames && !hasSeenFamily) {
+      const timer = setTimeout(() => {
+        setShowFamilyPrayerPopup(true);
+        sessionStorage.setItem('hasSeenFamilyPrayerPopup', 'true');
+      }, 1500);
+      return () => clearTimeout(timer);
+    }
+
+    if (location.pathname === '/' && !showFamilyPrayerPopup && !hasSeenGuide && autoShowGuideAllowed) {
+      const guideTimer = setTimeout(() => {
+        sessionStorage.setItem('hasSeenMenuGuidePopup', 'true');
+        setMenuGuideTab('sidebar');
+        setMenuGuideOpen(true);
+      }, 1400);
+      return () => clearTimeout(guideTimer);
+    }
+  }, [names.length, location.pathname, showFamilyPrayerPopup]);
+
+  const handleCloseFamilyPrayerPopup = () => {
+    setShowFamilyPrayerPopup(false);
+    const autoShowGuideAllowed = localStorage.getItem('iqro_menu_guide_auto_show') !== 'false';
+    if (
+      location.pathname === '/' &&
+      autoShowGuideAllowed &&
+      sessionStorage.getItem('hasSeenMenuGuidePopup') !== 'true'
+    ) {
+      sessionStorage.setItem('hasSeenMenuGuidePopup', 'true');
+      setMenuGuideTab('sidebar');
+      setMenuGuideOpen(true);
+    }
+  };
+  
+  return (
+    <div className={`${theme} font-sans w-full max-w-full`}>
+      <div className="bg-soft-white dark:bg-dark-blue text-gray-800 dark:text-gray-200 min-h-screen w-full max-w-full">
+        <div className="flex w-full min-w-0">
+          {!isReadingMode && (
+            <Sidebar
+              isSidebarOpen={isSidebarOpen}
+              setSidebarOpen={setSidebarOpen}
+              onOpenGuide={() => openMenuGuide('sidebar')}
+            />
+          )}
+          <div
+            className={`flex-1 min-w-0 w-full flex flex-col transition-all duration-300 ${
+              isReadingMode
+                ? 'md:ml-0 md:mr-0'
+                : isRTL
+                ? 'md:mr-56 lg:mr-64'
+                : 'md:ml-56 lg:ml-64'
+            }`}
           >
-            <X size={24} /> {t.exitReading}
-          </button>
-        )}
-
-        {/* Sidebar */}
-        {!isReadingMode && (
-          <aside className={`
-            fixed inset-y-0 left-0 z-50 w-72 bg-[#064e3b] text-white transform transition-transform duration-500 ease-in-out md:relative md:translate-x-0
-            ${isSidebarOpen ? 'translate-x-0 shadow-[20px_0_60px_rgba(0,0,0,0.4)]' : '-translate-x-full'}
-          `}>
-            <div className="flex flex-col h-full">
-              <div className="p-8 flex items-center justify-between border-b border-emerald-800/50">
-                <div className="flex items-center gap-3">
-                  <div className="p-2.5 bg-amber-500 rounded-[1rem] shadow-2xl">
-                    <BookOpen className="text-emerald-900" size={28} />
-                  </div>
-                  <span className="font-black text-2xl tracking-tighter">IQRO Digital</span>
-                </div>
-                <button className="md:hidden p-2 bg-emerald-900/50 rounded-xl" onClick={() => setIsSidebarOpen(false)}><X size={24} /></button>
+             {!isReadingMode && <Header 
+                onMenuClick={() => setSidebarOpen(!isSidebarOpen)} 
+                onSettingsClick={() => setSettingsOpen(!isSettingsOpen)}
+                onOpenGuide={openMenuGuide}
+                isSettingsOpen={isSettingsOpen}
+                setSettingsOpen={setSettingsOpen}
+                isLoggedIn={isLoggedIn}
+                handleLogout={handleLogout}
+                installPrompt={installPrompt} // NEW: Pass installPrompt
+                setInstallPrompt={setInstallPrompt} // NEW: Pass setInstallPrompt
+             />}
+            <main className="flex-1 min-w-0 w-full max-w-full p-3 sm:p-4 md:p-6 pb-24 md:pb-8">
+              <div className="h-full min-w-0 w-full" style={zoom !== 1 ? { zoom } : undefined}>
+                <Outlet />
               </div>
+            </main>
+          </div>
+        </div>
+        {!isReadingMode && <BottomNav />}
+        <ScrollButtons />
+        <OfflineIndicator />
+        {isReadingMode && <ReadingModeExitButton />}
+        {showFamilyPrayerPopup && <FamilyPrayerPopup onClose={handleCloseFamilyPrayerPopup} />}
+        <MenuGuideModal
+          isOpen={isMenuGuideOpen}
+          onClose={() => setMenuGuideOpen(false)}
+          initialTab={menuGuideTab}
+        />
+      </div>
+    </div>
+  );
+};
 
-              <nav className="flex-1 px-6 py-6 space-y-1 overflow-y-auto">
-                <div className="pb-4">
-                   <p className="text-[10px] font-black uppercase tracking-widest text-emerald-400/50 px-6 mb-2">Main Menu</p>
-                   {navItems.map((item) => (
-                    <Link
-                      key={item.path}
-                      to={item.path}
-                      onClick={() => setIsSidebarOpen(false)}
-                      className="flex items-center gap-5 px-6 py-3.5 rounded-[1.2rem] hover:bg-emerald-800/80 transition-all group"
-                    >
-                      <span className="text-emerald-400 group-hover:text-amber-400 group-hover:scale-110 transition-all">{item.icon}</span>
-                      <span className="font-black text-base">{item.name}</span>
-                    </Link>
-                  ))}
+
+interface HeaderProps {
+  onMenuClick: () => void;
+  onSettingsClick: () => void;
+  onOpenGuide: (tab?: MenuGuideTab) => void;
+  isSettingsOpen: boolean;
+  setSettingsOpen: (isOpen: boolean) => void;
+  isLoggedIn: boolean;
+  handleLogout: () => void;
+  installPrompt: any; // NEW: Prop for PWA install prompt
+  setInstallPrompt: (prompt: any) => void; // NEW: Setter for PWA install prompt
+}
+
+const Header: React.FC<HeaderProps> = ({ onMenuClick, onSettingsClick, onOpenGuide, isSettingsOpen, setSettingsOpen, isLoggedIn, handleLogout, installPrompt, setInstallPrompt }) => {
+    const { t, isRTL } = useTranslation(); // Use translation hook
+    const [showInstallHint, setShowInstallHint] = useState(true);
+
+    useEffect(() => {
+        if (!installPrompt) return;
+        const interval = window.setInterval(() => {
+            setShowInstallHint((prev) => !prev);
+        }, 3200);
+        return () => window.clearInterval(interval);
+    }, [installPrompt]);
+
+    const handleInstallClick = async () => { // NEW: PWA install logic
+        if (!installPrompt) return;
+        installPrompt.prompt();
+        const { outcome } = await installPrompt.userChoice;
+        if (outcome === 'accepted') {
+            setInstallPrompt(null);
+        }
+    };
+
+    return (
+        <header dir={isRTL ? 'rtl' : 'ltr'} className="sticky top-0 w-full bg-soft-white dark:bg-dark-blue z-40 flex items-center justify-between gap-1.5 sm:gap-2 px-2.5 py-2.5 sm:p-4 border-b border-gray-200 dark:border-gray-700">
+            <div className="flex items-center gap-1.5 sm:gap-3 min-w-0 flex-1 overflow-hidden">
+                <button
+                  type="button"
+                  onClick={onMenuClick}
+                  className="md:hidden p-1.5 sm:p-2 rounded-xl bg-emerald-dark/5 dark:bg-emerald-light/10 hover:bg-emerald-dark/15 dark:hover:bg-emerald-light/20 border border-emerald-dark/15 dark:border-emerald-light/20 min-h-[38px] min-w-[38px] sm:min-h-[42px] sm:min-w-[42px] flex items-center justify-center shrink-0 transition-colors"
+                  aria-label={t('openMenu' as TranslationKeys)}
+                >
+                    <Menu className="h-5 w-5 sm:h-6 sm:w-6 text-emerald-dark dark:text-emerald-light" />
+                </button>
+                 <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0 flex-1 overflow-hidden">
+                    <img
+                      src="/assets/aistudio/IQRO_Quran_logo_1848fd23.jpg"
+                      alt="IQRO Quran Logo"
+                      className="w-7 h-7 sm:w-8 sm:h-8 rounded-full object-cover shadow-sm border border-emerald-dark/20 dark:border-emerald-light/30 shrink-0"
+                    />
+                    <div className="flex flex-col min-w-0">
+                      <h1 className="text-sm sm:text-xl font-bold text-emerald-dark dark:text-emerald-light truncate leading-tight">IQRO Quran</h1>
+                      <p className="hidden sm:block text-[10px] text-emerald-700/80 dark:text-emerald-300/80 truncate leading-tight">
+                        {t('appSlogan' as TranslationKeys)}
+                      </p>
+                    </div>
                 </div>
+            </div>
+            <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
+                {installPrompt && ( // Show install button with blink-blink + intermittent "save aplikasi disini" hint below
+                    <div className="relative flex flex-col items-center">
+                        <button
+                            type="button"
+                            onClick={handleInstallClick}
+                            className="p-1.5 sm:p-2 rounded-full bg-emerald-50 dark:bg-emerald-900/40 border border-emerald-300 dark:border-emerald-600 hover:bg-emerald-100 dark:hover:bg-emerald-800/60 min-h-[36px] min-w-[36px] sm:min-h-[44px] sm:min-w-[44px] flex items-center justify-center animate-highlight-blink"
+                            aria-label={t('installApp' as TranslationKeys)}
+                            title={t('saveAppHereHint' as TranslationKeys)}
+                        >
+                            <Download className="h-5 w-5 sm:h-6 sm:w-6 text-emerald-dark dark:text-emerald-light" />
+                        </button>
+                        {showInstallHint && (
+                            <button
+                                type="button"
+                                onClick={handleInstallClick}
+                                className="absolute top-full mt-1.5 left-1/2 -translate-x-1/2 whitespace-nowrap px-2 py-0.5 rounded-full bg-emerald-dark dark:bg-amber-400 text-white dark:text-slate-950 text-[10px] font-bold shadow-md z-50 animate-fade-in"
+                            >
+                                {t('saveAppHereHint' as TranslationKeys)}
+                            </button>
+                        )}
+                    </div>
+                )}
+                <button
+                    type="button"
+                    onClick={() => onOpenGuide('sidebar')}
+                    className="p-1.5 sm:p-2 rounded-full hover:bg-gray-200 dark:hover:bg-dark-blue-card min-h-[36px] min-w-[36px] sm:min-h-[44px] sm:min-w-[44px] flex items-center justify-center"
+                    aria-label={t('menuGuideBtnLabel' as TranslationKeys)}
+                    title={t('menuGuideBtnLabel' as TranslationKeys)}
+                >
+                    <HelpCircle className="h-5 w-5 sm:h-6 sm:w-6 text-emerald-dark dark:text-emerald-light" />
+                </button>
+                <button
+                    type="button"
+                    className="p-1.5 sm:p-2 rounded-full hover:bg-gray-200 dark:hover:bg-dark-blue-card min-h-[36px] min-w-[36px] sm:min-h-[44px] sm:min-w-[44px] flex items-center justify-center"
+                    aria-label={t('accessibilitySettings' as TranslationKeys)}
+                    title={t('guideHeaderAccessTitle' as TranslationKeys)}
+                    onClick={() => onOpenGuide('settings')}
+                >
+                    <Accessibility className="h-5 w-5 sm:h-6 sm:w-6 text-emerald-dark dark:text-emerald-light" />
+                </button>
+                <Link to="/" className="p-1.5 sm:p-2 rounded-full hover:bg-gray-200 dark:hover:bg-dark-blue-card min-h-[36px] min-w-[36px] sm:min-h-[44px] sm:min-w-[44px] flex items-center justify-center" aria-label={t('goToHomePage' as TranslationKeys)}>
+                    <HomeIcon className="h-5 w-5 sm:h-6 sm:w-6 text-emerald-dark dark:text-emerald-light" />
+                </Link>
+                <div className="relative">
+                    <button onClick={onSettingsClick} className="p-1.5 sm:p-2 rounded-full hover:bg-gray-200 dark:hover:bg-dark-blue-card min-h-[36px] min-w-[36px] sm:min-h-[44px] sm:min-w-[44px] flex items-center justify-center" aria-label={t('openSettings' as TranslationKeys)}>
+                        <Cog className="h-5 w-5 sm:h-6 sm:w-6 text-emerald-dark dark:text-emerald-light" />
+                    </button>
+                    <SettingsDropdown isOpen={isSettingsOpen} onClose={() => setSettingsOpen(false)} isLoggedIn={isLoggedIn} handleLogout={handleLogout} />
+                </div>
+            </div>
+        </header>
+    );
+};
 
-                <div className="pt-4 border-t border-emerald-800/40">
-                   <p className="text-[10px] font-black uppercase tracking-widest text-emerald-400/50 px-6 mb-2">Support & Legal</p>
-                   {legalItems.map((item) => (
-                     item.external ? (
+const Sidebar: React.FC<{ isSidebarOpen: boolean; setSidebarOpen: (isOpen: boolean) => void; onOpenGuide: () => void }> = ({ isSidebarOpen, setSidebarOpen, onOpenGuide }) => {
+    const location = useLocation();
+    const { t, isRTL } = useTranslation();
+    const [isMurotalMenuOpen, setIsMurotalMenuOpen] = useState<boolean>(() =>
+      location.pathname.startsWith('/murotal')
+    );
+    const [isDonationMenuOpen, setIsDonationMenuOpen] = useState<boolean>(() =>
+      location.pathname.startsWith('/donation')
+    );
+
+    useEffect(() => {
+      if (location.pathname.startsWith('/murotal')) {
+        setIsMurotalMenuOpen(true);
+      }
+      if (location.pathname.startsWith('/donation')) {
+        setIsDonationMenuOpen(true);
+      }
+    }, [location.pathname]);
+
+    const currentMurotalTab = new URLSearchParams(location.search).get('tab') === 'video' ? 'video' : 'audio';
+    const currentDonationTab = 'socialbuzz';
+
+    const navItems = [
+        { path: '/', icon: HomeIcon, label: t('dashboard' as TranslationKeys) },
+        { path: '/mushaf', icon: BookOpen, label: t('mushaf' as TranslationKeys) },
+        { path: '/iqro', icon: SpeakingHeadIcon, label: t('learnIqro' as TranslationKeys) },
+        { path: '/progres-belajar', icon: BarChart3, label: t('learningProgress' as TranslationKeys) },
+        { path: '/guru-ngaji', icon: GraduationCap, label: t('guruNgajiNav' as TranslationKeys) },
+        { path: '/murotal', icon: Headphones, label: t('murotal' as TranslationKeys), isMurotalDropdown: true },
+        { path: '/tafsir', icon: BookOpen, label: t('tafsir' as TranslationKeys) },
+        { path: '/doa', icon: BookHeart, label: t('prayers' as TranslationKeys) },
+        { path: '/rekam', icon: Mic, label: t('record' as TranslationKeys) },
+        { path: '/ai-lab', icon: Sparkles, label: t('aiLabNav' as TranslationKeys) },
+        { path: '/makhraj-3d', icon: Box, label: t('makhraj3dNav' as TranslationKeys) },
+        { path: '/setoran-berhadiah', icon: Award, label: t('setoranBerhadiah' as TranslationKeys) }, // NEW: Setoran Berhadiah
+        { path: '/doa-keluarga', icon: Users, label: t('familyPrayer' as TranslationKeys) },
+    ];
+
+    const staticItems = [
+        { path: '/bookmarks', icon: Bookmark, label: t('bookmark' as TranslationKeys) },
+        { type: 'link', href: 'mailto:hijr.time+qoriquran@gmail.com', icon: Mail, label: t('contactUs' as TranslationKeys) },
+        { type: 'link', href: 'https://sociabuzz.com/syukrankatsiron/tribe', icon: Heart, label: t('supportUs' as TranslationKeys) },
+        { path: '/privacy', icon: ShieldCheck, label: t('privacyPolicy' as TranslationKeys) },
+        { path: '/terms', icon: FileText, label: t('termsOfService' as TranslationKeys) },
+        { path: '/faq', icon: HelpCircle, label: t('faq' as TranslationKeys) },
+        { path: '/donation', icon: HeartHandshake, label: t('donation' as TranslationKeys), isDonationDropdown: true },
+    ];
+
+    const drawerPositionClass = isRTL
+      ? `right-0 border-l ${isSidebarOpen ? 'translate-x-0 pointer-events-auto visible' : 'translate-x-full pointer-events-none invisible md:pointer-events-auto md:visible md:translate-x-0'}`
+      : `left-0 border-r ${isSidebarOpen ? 'translate-x-0 pointer-events-auto visible' : '-translate-x-full pointer-events-none invisible md:pointer-events-auto md:visible md:translate-x-0'}`;
+
+    return (
+        <>
+          {isSidebarOpen && (
+            <div
+              className="fixed inset-0 bg-black/40 z-40 md:hidden transition-opacity"
+              onClick={() => setSidebarOpen(false)}
+              aria-hidden="true"
+            />
+          )}
+          <aside
+            dir={isRTL ? 'rtl' : 'ltr'}
+            className={`fixed top-0 ${drawerPositionClass} h-full bg-white dark:bg-dark-blue-card w-64 md:w-56 lg:w-64 z-50 md:z-40 transform transition-transform duration-300 ease-in-out border-gray-200 dark:border-gray-700 flex flex-col shadow-xl md:shadow-none`}
+          >
+              <div className="flex items-center justify-between p-4 border-b border-gray-200 dark:border-gray-700">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                      <img
+                        src="/assets/aistudio/IQRO_Quran_logo_1848fd23.jpg"
+                        alt="IQRO Quran Logo"
+                        className="w-8 h-8 rounded-full object-cover shadow-sm border border-emerald-dark/20 dark:border-emerald-light/30 shrink-0"
+                      />
+                      <div className="min-w-0">
+                        <h1 className="text-lg font-bold text-emerald-dark dark:text-emerald-light truncate leading-tight">IQRO QURAN</h1>
+                        <p className="text-[10px] text-emerald-700/80 dark:text-emerald-300/80 leading-snug line-clamp-2">
+                          {t('appSlogan' as TranslationKeys)}
+                        </p>
+                      </div>
+                  </div>
+                  <button onClick={() => setSidebarOpen(false)} className="md:hidden p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 min-h-[44px] min-w-[44px] flex items-center justify-center shrink-0" aria-label={t('closeMenu' as TranslationKeys)}>
+                      <X className="h-6 w-6" />
+                  </button>
+              </div>
+              <nav className="p-3 sm:p-4 flex-grow overflow-y-auto">
+                <ul className="space-y-1">
+                    {navItems.map(item => {
+                        if (item.isMurotalDropdown) {
+                          const isMurotalActive = location.pathname.startsWith('/murotal');
+                          return (
+                            <li key={item.path}>
+                              <button
+                                type="button"
+                                onClick={() => setIsMurotalMenuOpen(prev => !prev)}
+                                aria-expanded={isMurotalMenuOpen}
+                                className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg transition-colors min-h-[44px] text-start ${isMurotalActive ? 'bg-emerald-light/30 text-emerald-dark dark:bg-emerald-dark/50 dark:text-white' : 'hover:bg-gray-100 dark:hover:bg-gray-700'}`}
+                              >
+                                <span className="flex items-center gap-3 min-w-0">
+                                  <item.icon className="h-5 w-5 shrink-0" />
+                                  <span className="font-medium leading-snug break-words min-w-0">{item.label}</span>
+                                </span>
+                                <ChevronDown className={`h-4 w-4 shrink-0 transition-transform duration-200 ${isMurotalMenuOpen ? 'rotate-180' : ''}`} />
+                              </button>
+                              {isMurotalMenuOpen && (
+                                <ul className={`mt-1 space-y-1 ${isRTL ? 'pr-7' : 'pl-7'}`}>
+                                  <li>
+                                    <Link
+                                      to="/murotal?tab=audio"
+                                      onClick={() => setSidebarOpen(false)}
+                                      className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm transition-colors min-h-[40px] ${
+                                        isMurotalActive && currentMurotalTab === 'audio'
+                                          ? 'bg-emerald-dark text-white font-bold shadow-sm'
+                                          : 'text-slate-700 dark:text-slate-300 hover:bg-gray-100 dark:hover:bg-gray-700 font-medium'
+                                      }`}
+                                    >
+                                      <Music className="h-4 w-4 shrink-0" />
+                                      <span className="truncate">{t('murotalSubAudio' as TranslationKeys)}</span>
+                                    </Link>
+                                  </li>
+                                  <li>
+                                    <Link
+                                      to="/murotal?tab=video"
+                                      onClick={() => setSidebarOpen(false)}
+                                      className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm transition-colors min-h-[40px] ${
+                                        isMurotalActive && currentMurotalTab === 'video'
+                                          ? 'bg-emerald-dark text-white font-bold shadow-sm'
+                                          : 'text-slate-700 dark:text-slate-300 hover:bg-gray-100 dark:hover:bg-gray-700 font-medium'
+                                      }`}
+                                    >
+                                      <Tv className="h-4 w-4 shrink-0" />
+                                      <span className="truncate">{t('murotalSubVideo' as TranslationKeys)}</span>
+                                    </Link>
+                                  </li>
+                                </ul>
+                              )}
+                            </li>
+                          );
+                        }
+                        return (
+                          <li key={item.path}>
+                              <Link to={item.path} onClick={() => setSidebarOpen(false)} className={`flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors min-h-[44px] text-start ${location.pathname === item.path ? 'bg-emerald-light/30 text-emerald-dark dark:bg-emerald-dark/50 dark:text-white' : 'hover:bg-gray-100 dark:hover:bg-gray-700'}`}>
+                                  { item.label === t('learnIqro' as TranslationKeys)
+                                    ? <item.icon className="w-5 text-center text-xl shrink-0" />
+                                    : <item.icon className="h-5 w-5 shrink-0" />
+                                  }
+                                  <span className="font-medium leading-snug break-words min-w-0">{item.label}</span>
+                              </Link>
+                          </li>
+                        );
+                    })}
+                </ul>
+                <hr className="my-4 border-gray-200 dark:border-gray-700" />
+                 <ul className="space-y-1">
+                    <li>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSidebarOpen(false);
+                          onOpenGuide();
+                        }}
+                        className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg bg-emerald-dark/10 dark:bg-emerald-light/15 text-emerald-dark dark:text-emerald-light hover:bg-emerald-dark/20 transition-colors min-h-[44px] text-start font-bold"
+                      >
+                        <HelpCircle className="h-5 w-5 shrink-0" />
+                        <span className="leading-snug break-words min-w-0">{t('menuGuideBtnLabel' as TranslationKeys)}</span>
+                      </button>
+                    </li>
+                    {staticItems.map(item => {
+                        if ('isDonationDropdown' in item && item.isDonationDropdown) {
+                          const isDonationActive = location.pathname.startsWith('/donation');
+                          return (
+                            <li key={item.path}>
+                              <button
+                                type="button"
+                                onClick={() => setIsDonationMenuOpen(prev => !prev)}
+                                aria-expanded={isDonationMenuOpen}
+                                className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg transition-colors min-h-[44px] text-start ${isDonationActive ? 'bg-emerald-light/30 text-emerald-dark dark:bg-emerald-dark/50 dark:text-white' : 'hover:bg-gray-100 dark:hover:bg-gray-700'}`}
+                              >
+                                <span className="flex items-center gap-3 min-w-0">
+                                  <item.icon className="h-5 w-5 shrink-0" />
+                                  <span className="font-medium leading-snug break-words min-w-0">{item.label}</span>
+                                </span>
+                                <ChevronDown className={`h-4 w-4 shrink-0 transition-transform duration-200 ${isDonationMenuOpen ? 'rotate-180' : ''}`} />
+                              </button>
+                              {isDonationMenuOpen && (
+                                <ul className={`mt-1 space-y-1 ${isRTL ? 'pr-7' : 'pl-7'}`}>
+                                  <li>
+                                    <Link
+                                      to="/donation?tab=socialbuzz"
+                                      onClick={() => setSidebarOpen(false)}
+                                      className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm transition-colors min-h-[40px] ${
+                                        isDonationActive && currentDonationTab === 'socialbuzz'
+                                          ? 'bg-emerald-dark text-white font-bold shadow-sm'
+                                          : 'text-slate-700 dark:text-slate-300 hover:bg-gray-100 dark:hover:bg-gray-700 font-medium'
+                                      }`}
+                                    >
+                                      <Heart className="h-4 w-4 shrink-0" />
+                                      <span className="truncate">{t('donationSubSocialBuzz' as TranslationKeys)}</span>
+                                    </Link>
+                                  </li>
+                                </ul>
+                              )}
+                            </li>
+                          );
+                        }
+                        return (
+                          <li key={item.label}>
+                            {item.type === 'link' ? (
+                                <a href={item.href} target={item.href.startsWith('http') ? '_blank' : '_self'} rel="noopener noreferrer" className="flex items-center gap-3 px-3 py-2.5 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 min-h-[44px] text-start">
+                                   <item.icon className="h-5 w-5 shrink-0" />
+                                   <span className="font-medium leading-snug break-words min-w-0">{item.label}</span>
+                                </a>
+                            ) : (
+                              <Link to={item.path!} onClick={() => setSidebarOpen(false)} className={`flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors min-h-[44px] text-start ${location.pathname === item.path ? 'bg-emerald-light/30 text-emerald-dark dark:bg-emerald-dark/50 dark:text-white' : 'hover:bg-gray-100 dark:hover:bg-gray-700'}`}>
+                                  <item.icon className="h-5 w-5 shrink-0" />
+                                  <span className="font-medium leading-snug break-words min-w-0">{item.label}</span>
+                              </Link>
+                            )}
+                          </li>
+                        );
+                    })}
+                </ul>
+              </nav>
+               <div className="text-center text-xs text-gray-400 p-4 border-t border-gray-200 dark:border-gray-700 space-y-2.5">
+                  <div className="space-y-2">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                      {t('findUsLabel' as TranslationKeys)}
+                    </p>
+                    <div className="flex flex-wrap items-center justify-center gap-2">
+                      {/* WhatsApp */}
                       <a
-                        key={item.name}
-                        href={item.path}
+                        href="https://iqroalquran.vercel.app"
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="flex items-center gap-5 px-6 py-3.5 rounded-[1.2rem] hover:bg-emerald-800/80 transition-all group"
+                        aria-label="WhatsApp"
+                        title="WhatsApp"
+                        className="w-8 h-8 rounded-full bg-emerald-50 dark:bg-slate-800 hover:bg-emerald-100 dark:hover:bg-slate-700 text-emerald-700 dark:text-emerald-300 flex items-center justify-center transition"
                       >
-                        <span className="text-emerald-400 group-hover:scale-110 transition-all">{item.icon}</span>
-                        <span className="font-black text-base">{item.name}</span>
+                        <svg viewBox="0 0 24 24" className="w-4 h-4 fill-current" aria-hidden="true">
+                          <path d="M12.03 2a9.94 9.94 0 0 0-8.49 15.13L2 22l5.02-1.48A9.95 9.95 0 1 0 12.03 2Zm5.8 14.08c-.25.7-1.44 1.34-2 1.42-.52.08-1.18.11-1.91-.12-.44-.14-1-.33-1.72-.64-3.03-1.31-5-4.37-5.15-4.57-.15-.2-1.23-1.64-1.23-3.13s.78-2.22 1.06-2.52c.28-.3.6-.38.8-.38h.58c.18 0 .43-.07.68.52.25.6.85 2.08.92 2.23.08.15.13.33.03.53-.1.2-.15.33-.3.5-.15.18-.32.4-.45.53-.15.15-.3.32-.13.62.18.3.78 1.29 1.67 2.09 1.15 1.02 2.12 1.34 2.42 1.49.3.15.48.13.65-.08.18-.2.75-.88.95-1.18.2-.3.4-.25.68-.15.28.1 1.77.84 2.07.99.3.15.5.22.58.35.07.12.07.72-.18 1.42Z" />
+                        </svg>
                       </a>
-                     ) : (
-                      <Link
-                        key={item.path}
-                        to={item.path}
-                        onClick={() => setIsSidebarOpen(false)}
-                        className="flex items-center gap-5 px-6 py-3.5 rounded-[1.2rem] hover:bg-emerald-800/80 transition-all group"
+                      {/* YouTube */}
+                      <a
+                        href="https://iqroalquran.vercel.app"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label="YouTube"
+                        title="YouTube"
+                        className="w-8 h-8 rounded-full bg-rose-50 dark:bg-slate-800 hover:bg-rose-100 dark:hover:bg-slate-700 text-rose-600 dark:text-rose-400 flex items-center justify-center transition"
                       >
-                        <span className="text-emerald-400 group-hover:scale-110 transition-all">{item.icon}</span>
-                        <span className="font-black text-base">{item.name}</span>
-                      </Link>
-                     )
-                  ))}
-                </div>
-              </nav>
-              
-              <div className="p-8 border-t border-emerald-800/50 bg-[#043d2f] text-center">
-                 <p className="text-[10px] text-emerald-400 font-bold uppercase tracking-widest mb-2">Iqro v2.0</p>
+                        <svg viewBox="0 0 24 24" className="w-4 h-4 fill-current" aria-hidden="true">
+                          <path d="M23.5 6.19a3.02 3.02 0 0 0-2.12-2.14C19.5 3.5 12 3.5 12 3.5s-7.5 0-9.38.55A3.02 3.02 0 0 0 .5 6.19C0 8.07 0 12 0 12s0 3.93.5 5.81a3.02 3.02 0 0 0 2.12 2.14c1.88.55 9.38.55 9.38.55s7.5 0 9.38-.55a3.02 3.02 0 0 0 2.12-2.14C24 15.93 24 12 24 12s0-3.93-.5-5.81ZM9.54 15.57V8.43L15.82 12l-6.28 3.57Z" />
+                        </svg>
+                      </a>
+                      {/* Instagram */}
+                      <a
+                        href="https://iqroalquran.vercel.app"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label="Instagram"
+                        title="Instagram"
+                        className="w-8 h-8 rounded-full bg-pink-50 dark:bg-slate-800 hover:bg-pink-100 dark:hover:bg-slate-700 text-pink-600 dark:text-pink-400 flex items-center justify-center transition"
+                      >
+                        <svg viewBox="0 0 24 24" className="w-4 h-4 fill-current" aria-hidden="true">
+                          <path d="M7.8 2h8.4C19.4 2 22 4.6 22 7.8v8.4a5.8 5.8 0 0 1-5.8 5.8H7.8C4.6 22 2 19.4 2 16.2V7.8A5.8 5.8 0 0 1 7.8 2Zm-.2 2A3.6 3.6 0 0 0 4 7.6v8.8C4 18.39 5.61 20 7.6 20h8.8a3.6 3.6 0 0 0 3.6-3.6V7.6C20 5.61 18.39 4 16.4 4H7.6Zm9.65 1.5a1.25 1.25 0 1 1 0 2.5 1.25 1.25 0 0 1 0-2.5ZM12 7a5 5 0 1 1 0 10 5 5 0 0 1 0-10Zm0 2a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z" />
+                        </svg>
+                      </a>
+                      {/* Threads */}
+                      <a
+                        href="https://iqroalquran.vercel.app"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label="Threads"
+                        title="Threads"
+                        className="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 flex items-center justify-center transition"
+                      >
+                        <svg viewBox="0 0 24 24" className="w-4 h-4 fill-current" aria-hidden="true">
+                          <path d="M12.186 24h-.007c-3.581-.024-6.334-1.205-8.184-3.509C2.35 18.44 1.5 15.586 1.472 12.01v-.017c.03-3.579.879-6.43 2.525-8.482C5.845 1.205 8.6.024 12.18 0h.014c2.746.02 5.043.725 6.826 2.098 1.677 1.29 2.858 3.13 3.509 5.467l-2.04.569c-1.104-3.96-3.898-5.984-8.304-6.015-2.91.022-5.11.936-6.54 2.717C4.307 6.504 3.616 8.914 3.589 12c.027 3.086.718 5.496 2.057 7.164 1.43 1.783 3.631 2.698 6.54 2.717 2.623-.02 4.358-.631 5.8-2.045 1.647-1.613 1.618-3.593 1.09-4.798-.31-.71-.873-1.3-1.634-1.75-.192 1.352-.622 2.446-1.284 3.272-.886 1.102-2.14 1.704-3.73 1.79-1.202.065-2.361-.218-3.259-.801-1.063-.689-1.685-1.74-1.752-2.964-.065-1.19.408-2.285 1.33-3.082.88-.76 2.119-1.207 3.583-1.291a13.853 13.853 0 0 1 3.02.142c-.126-.742-.375-1.332-.75-1.757-.513-.586-1.308-.883-2.359-.89h-.029c-.844 0-1.992.232-2.721 1.32l-1.757-1.182c.98-1.454 2.513-2.259 4.488-2.259h.044c3.192.02 5.063 1.984 5.265 5.468.09.04.181.08.271.124 1.175.573 2.094 1.473 2.589 2.603.758 1.733.839 4.585-1.484 6.86C17.855 23.164 15.533 23.978 12.186 24Zm.14-8.338c-.197 0-.396.006-.593.018-1.976.113-3.116 1.07-3.057 2.148.037.684.644 1.416 2.11 1.337 1.309-.071 2.752-.568 3.237-3.285a10.45 10.45 0 0 0-1.7-.218Z" />
+                        </svg>
+                      </a>
+                      {/* TikTok */}
+                      <a
+                        href="https://iqroalquran.vercel.app"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label="TikTok"
+                        title="TikTok"
+                        className="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-900 dark:text-white flex items-center justify-center transition"
+                      >
+                        <svg viewBox="0 0 24 24" className="w-4 h-4 fill-current" aria-hidden="true">
+                          <path d="M19.59 6.69a4.83 4.83 0 0 1-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 0 1-2.88 2.5 2.89 2.89 0 0 1-2.89-2.89 2.89 2.89 0 0 1 2.89-2.89c.28 0 .54.04.79.1V9.01a6.34 6.34 0 0 0-.79-.05 6.34 6.34 0 0 0-6.34 6.34 6.34 6.34 0 0 0 6.34 6.34 6.34 6.34 0 0 0 6.33-6.34V8.69a8.18 8.18 0 0 0 4.78 1.52V6.76a4.85 4.85 0 0 1-1.01-.07Z" />
+                        </svg>
+                      </a>
+                      {/* Website */}
+                      <a
+                        href="https://iqroalquran.vercel.app"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label="Website"
+                        title="Website"
+                        className="w-8 h-8 rounded-full bg-blue-50 dark:bg-slate-800 hover:bg-blue-100 dark:hover:bg-slate-700 text-blue-700 dark:text-blue-300 flex items-center justify-center transition"
+                      >
+                        <Globe className="w-4 h-4" />
+                      </a>
+                    </div>
+                  </div>
+                  <div className="pt-1 border-t border-gray-100 dark:border-gray-700/60">
+                    <p className="mb-1 font-mono">System V.2.0</p>
+                    <p>Te_eR™ Inovative @2026</p>
+                  </div>
               </div>
-            </div>
           </aside>
-        )}
-
-        {/* Main Content Area */}
-        <main className="flex-1 relative overflow-hidden flex flex-col">
-          <div className="flex-1 overflow-y-auto p-6 md:p-14 scroll-smooth">
-            <Routes>
-              <Route path="/" element={<Dashboard t={t} />} />
-              <Route path="/mushaf" element={<SurahList t={t} />} />
-              <Route path="/surah/:number" element={<SurahReader appLang={appLang} t={t} />} />
-              <Route path="/juz/:number" element={<JuzReader t={t} />} />
-              <Route path="/audio" element={<AudioPlayer t={t} />} />
-              <Route path="/iqro" element={<IqroModule t={t} />} />
-              <Route path="/doa" element={<DoaModule t={t} />} />
-              <Route path="/record" element={<RecordingModule t={t} />} />
-              <Route path="/tafsir/:number" element={<TafsirModule t={t} />} />
-              <Route path="/privacy" element={<PrivacyPolicy t={t} />} />
-              <Route path="/faq" element={<FAQ t={t} />} />
-            </Routes>
-            {!isReadingMode && <Footer t={t} />}
-          </div>
-
-          {/* Global Scroll Buttons */}
-          <div className="fixed bottom-24 right-8 flex flex-col gap-4 z-50">
-            <button 
-              onClick={scrollToTop}
-              className={`p-5 bg-emerald-600 text-white rounded-[1.5rem] shadow-2xl transition-all duration-500 transform active:scale-90 hover:scale-110 ${showScrollTop ? 'translate-y-0 opacity-100' : 'translate-y-20 opacity-0 pointer-events-none'}`}
-            >
-              <ChevronUp size={28} />
-            </button>
-            <button 
-              onClick={scrollToBottom}
-              className={`p-5 bg-slate-900 dark:bg-emerald-800 text-white rounded-[1.5rem] shadow-2xl transition-all duration-500 transform active:scale-90 hover:scale-110 ${showScrollTop ? 'translate-y-0 opacity-100' : 'translate-y-20 opacity-0 pointer-events-none'}`}
-            >
-              <ChevronDown size={28} />
-            </button>
-          </div>
-
-          {/* Bottom Navigation for Mobile */}
-          {!isReadingMode && (
-            <nav className="md:hidden bg-white dark:bg-[#0b1121] border-t border-slate-200 dark:border-slate-800 py-4 px-6 flex justify-around items-center sticky bottom-0 z-40 shadow-[0_-10px_30px_rgba(0,0,0,0.1)]">
-              {navItems.slice(0, 5).map((item) => (
-                <Link key={item.path} to={item.path} className="flex flex-col items-center gap-2 text-slate-400 dark:text-slate-600 hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors">
-                  {item.icon}
-                  <span className="text-[10px] uppercase font-black tracking-[0.2em]">{item.name}</span>
-                </Link>
-              ))}
-            </nav>
-          )}
-        </main>
-      </div>
-    </Router>
-  );
+        </>
+    );
 };
 
-const Dashboard: React.FC<{t: any}> = ({t}) => {
-  const [dailyAyah, setDailyAyah] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [isPlaying, setIsPlaying] = useState(false);
-  const audioRef = React.useRef<HTMLAudioElement | null>(null);
-
-  const loadDailyAyah = async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const data = await fetchDailyAyah();
-      setDailyAyah(data);
-    } catch (err: any) {
-      console.error("Dashboard error:", err);
-      setError("Failed to load daily ayah.");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    loadDailyAyah();
-  }, []);
-
-  const toggleAudio = () => {
-    if (!dailyAyah) return;
-    const audioUrl = `https://cdn.islamic.network/quran/audio/128/ar.alafasy/${dailyAyah[0].number}.mp3`;
+const BottomNav: React.FC = () => {
+    const location = useLocation();
+    const { t } = useTranslation();
+    const navItems = [
+        { path: '/mushaf', icon: BookOpen, label: t('mushaf' as TranslationKeys) },
+        { path: '/murotal', icon: Headphones, label: t('murotal' as TranslationKeys) },
+        { path: '/iqro', icon: SpeakingHeadIcon, label: t('learnIqro' as TranslationKeys), isCenter: true },
+        { path: '/setoran-berhadiah', icon: Award, label: t('setoranNavLabel' as TranslationKeys) },
+        { path: '/rekam', icon: Mic, label: t('record' as TranslationKeys) },
+    ];
     
-    if (isPlaying) {
-      audioRef.current?.pause();
-      setIsPlaying(false);
-    } else {
-      if (!audioRef.current) {
-        audioRef.current = new Audio(audioUrl);
-        audioRef.current.onended = () => setIsPlaying(false);
-      }
-      audioRef.current.play();
-      setIsPlaying(true);
-    }
-  };
-
-  return (
-    <div className="max-w-4xl mx-auto space-y-12 animate-in fade-in slide-in-from-bottom-6 duration-1000">
-      <div className="bg-gradient-to-br from-emerald-600 via-emerald-700 to-emerald-900 rounded-[3rem] p-12 text-white shadow-2xl relative overflow-hidden group">
-        <div className="relative z-10">
-          <h1 className="text-5xl font-black mb-4 tracking-tighter">{t.greeting}</h1>
-          <p className="text-emerald-50 text-xl opacity-90 max-w-lg font-bold leading-relaxed">
-            {t.motivation}
-          </p>
-          <div className="mt-12 flex gap-4">
-             <Link to="/mushaf" className="bg-amber-400 hover:bg-amber-500 text-emerald-950 px-10 py-5 rounded-2xl font-black text-xl transition-all transform hover:scale-105 shadow-2xl shadow-amber-500/30">
-                {t.startReading}
-             </Link>
-          </div>
-        </div>
-        <BookOpen className="absolute -right-16 -bottom-16 text-emerald-400 opacity-20 group-hover:scale-110 transition-transform duration-1000" size={400} />
-      </div>
-
-      <div className="bg-white dark:bg-slate-800 rounded-[2.5rem] p-10 border-4 border-slate-100 dark:border-slate-800 shadow-xl">
-        <div className="flex items-center justify-between mb-8">
-           <div className="flex items-center gap-4">
-              <div className="p-3 bg-amber-100 dark:bg-amber-900/40 rounded-2xl text-amber-600 shadow-inner"><Sparkles size={24}/></div>
-              <h2 className="text-2xl font-black tracking-tight text-slate-900 dark:text-white">{t.ayahOfDay}</h2>
-           </div>
-           {dailyAyah && (
-             <button 
-               onClick={toggleAudio}
-               className={`w-14 h-14 rounded-2xl flex items-center justify-center transition-all shadow-lg ${isPlaying ? 'bg-amber-500 text-white animate-pulse' : 'bg-emerald-100 dark:bg-emerald-900/30 text-emerald-600 hover:bg-emerald-600 hover:text-white'}`}
-             >
-                {isPlaying ? <Pause size={24} fill="currentColor" /> : <Play size={24} fill="currentColor" />}
-             </button>
-           )}
-        </div>
-        
-        {loading ? (
-          <div className="space-y-4 animate-pulse">
-            <div className="h-8 bg-slate-100 dark:bg-slate-900 rounded-xl w-3/4 ml-auto"></div>
-            <div className="h-4 bg-slate-100 dark:bg-slate-900 rounded-xl w-1/2"></div>
-            <div className="h-4 bg-slate-100 dark:bg-slate-900 rounded-xl w-2/3"></div>
-          </div>
-        ) : error ? (
-           <div className="flex flex-col items-center gap-4 py-6">
-             <p className="text-slate-500 font-bold">{error}</p>
-             <button onClick={loadDailyAyah} className="flex items-center gap-2 px-6 py-2 bg-emerald-600 text-white rounded-xl font-bold hover:bg-emerald-700 transition-all">
-               <RefreshCw size={16} /> Retry
-             </button>
-           </div>
-        ) : dailyAyah && (
-          <div className="space-y-8">
-             <div className="text-right">
-                <p className="font-quran text-4xl leading-[2.2] text-slate-950 dark:text-slate-100 font-bold" dir="rtl">
-                  {dailyAyah[0].text}
-                </p>
-             </div>
-             <div className="bg-emerald-50 dark:bg-slate-900/50 p-8 rounded-[2rem] border-2 border-emerald-100 dark:border-emerald-900/30">
-                <p className="text-slate-900 dark:text-slate-300 text-xl font-bold italic leading-relaxed">
-                  "{formatHonorifics(dailyAyah[1].text)}"
-                </p>
-                <div className="mt-6 flex items-center gap-3">
-                   <div className="h-px bg-emerald-200 dark:bg-emerald-800 flex-1"></div>
-                   <p className="text-xs font-black uppercase text-emerald-600 dark:text-emerald-400 tracking-[0.3em]">
-                     QS. {dailyAyah[0].surah.englishName}: {dailyAyah[0].numberInSurah}
-                   </p>
-                   <div className="h-px bg-emerald-200 dark:bg-emerald-800 flex-1"></div>
-                </div>
-             </div>
-          </div>
-        )}
-      </div>
-
-      <div className="bg-white dark:bg-[#0b1121] rounded-[3rem] p-12 shadow-2xl border-2 border-slate-100 dark:border-slate-800">
-        <h2 className="text-3xl font-black mb-10 flex items-center gap-4 text-slate-900 dark:text-white">
-          <LayoutGrid size={32} className="text-emerald-500" />
-          {t.statsTitle}
-        </h2>
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-8">
-          <StatBox label={t.totalSurah} value="114" />
-          <StatBox label={t.totalAyah} value="6236" />
-          <StatBox label={t.makkiyah} value="86" />
-          <StatBox label={t.madaniyah} value="28" />
-        </div>
-      </div>
-    </div>
-  );
+    return (
+        <nav className="fixed bottom-0 left-0 right-0 bg-white dark:bg-dark-blue-card border-t border-gray-200 dark:border-gray-700 md:hidden z-30 px-1 shadow-[0_-4px_12px_rgba(0,0,0,0.06)]">
+            <div className="flex justify-around items-center h-16 w-full max-w-full">
+                {navItems.map(item => (
+                    <Link 
+                        to={item.path} 
+                        key={item.path} 
+                        className={`flex flex-col items-center justify-center flex-1 min-w-0 px-0.5 pt-2 pb-1 transition-all duration-200 min-h-[44px] ${location.pathname === item.path ? 'text-emerald-dark dark:text-gold-light' : 'text-gray-500 dark:text-gray-400'} ${item.isCenter ? 'transform -translate-y-3' : ''}`}
+                        aria-label={item.label}
+                    >
+                        <div className={`flex items-center justify-center rounded-full transition-all duration-200 ${item.isCenter ? 'bg-emerald-dark dark:bg-gold-light p-2 sm:p-2.5 -mt-6 shadow-lg ring-4 ring-white dark:ring-dark-blue-card' : 'p-1.5 sm:p-2'}`}>
+                          { item.isCenter
+                            ? <IqroBottomNavSvgIcon className="h-8 w-8 sm:h-9 sm:w-9 rounded-full" />
+                            : <item.icon className="h-5 w-5 sm:h-6 sm:w-6" />
+                          }
+                        </div>
+                        <span className={`text-[10px] mt-0.5 leading-tight truncate max-w-full px-0.5 text-center ${item.isCenter ? 'font-semibold text-emerald-dark dark:text-gold-light' : ''}`}>{item.label}</span>
+                    </Link>
+                ))}
+            </div>
+        </nav>
+    );
 };
-
-const DashboardCard: React.FC<{title: string, desc: string, icon: React.ReactNode, link: string, color: string}> = ({title, desc, icon, link, color}) => (
-  <Link to={link} className="bg-white dark:bg-slate-800 p-10 rounded-[2.5rem] shadow-xl border border-slate-100 dark:border-slate-800 hover:shadow-2xl transition-all group hover:-translate-y-2">
-    <div className={`w-16 h-16 rounded-[1.2rem] ${color} flex items-center justify-center mb-8 group-hover:scale-110 transition-transform shadow-sm`}>
-      {icon}
-    </div>
-    <h3 className="text-slate-400 dark:text-slate-500 text-xs font-black uppercase tracking-[0.2em]">{title}</h3>
-    <p className="text-2xl font-black text-slate-900 dark:text-white mt-1 group-hover:text-emerald-600 transition-colors tracking-tight">{desc}</p>
-  </Link>
-);
-
-const StatBox: React.FC<{label: string, value: string}> = ({label, value}) => (
-  <div className="text-center p-8 bg-slate-50 dark:bg-slate-900/30 rounded-[2rem] border-2 border-slate-100 dark:border-slate-800/50 shadow-inner hover:scale-105 transition-transform">
-    <p className="text-4xl font-black text-emerald-600 dark:text-emerald-400 mb-2">{value}</p>
-    <p className="text-[11px] text-slate-400 dark:text-slate-500 uppercase font-black tracking-widest">{label}</p>
-  </div>
-);
 
 export default App;
