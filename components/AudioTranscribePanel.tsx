@@ -1,13 +1,23 @@
-import React, { useState, useRef, useEffect } from 'react';
-import { Mic, StopCircle, Loader2, Copy, Check, Trash2, FileText, AlertCircle, Play, Pause, Upload, Radio, LogIn } from 'lucide-react';
-import { encodeAudio, transcribeAudioWithStatus } from '../services/geminiService';
-import { useTranslation, TranslationKeys } from '../contexts/LanguageContext';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
+import { Mic, StopCircle, Loader2, Copy, Check, Trash2, FileText, AlertCircle, Play, Pause, Upload, Radio, Volume2, BookmarkPlus, Languages } from 'lucide-react';
+import { encodeAudio, transcribeAudioWithStatus, translateTexts } from '../services/geminiService';
+import { languages, useTranslation, TranslationKeys } from '../contexts/LanguageContext';
 import AudioWaveform from './AudioWaveform';
 import { safePlayMedia } from '../utils/mediaPlayback';
+import { mapLanguageToBcp47, speakWithWebSpeech } from '../utils/webSpeech';
 import RecordingTipsButton from './ui/RecordingTipsButton';
 import { useFirebase } from '../contexts/FirebaseContext';
 import { useUserAccount } from '../contexts/UserAccountContext';
-import { isGoogleOrGmailUser, resolveAiErrorPresentation } from '../utils/aiQuotaAuth';
+import {
+  formatGeminiUiError,
+  getGeminiAuthMode,
+  isGoogleOrGmailUser,
+  isQuotaLimitError,
+} from '../utils/authHelpers';
+
+interface AudioTranscribePanelProps {
+  onSaveNote?: (kind: 'translation', title: string, summary: string) => Promise<void>;
+}
 
 const HINT_TO_RECOGNITION_LANG: Record<string, string> = {
   Arabic: 'ar-SA',
@@ -21,34 +31,69 @@ const HINT_TO_BCP47: Record<string, string[]> = {
   English: ['en-US'],
 };
 
-const AudioTranscribePanel: React.FC = () => {
+const AudioTranscribePanel: React.FC<AudioTranscribePanelProps> = ({ onSaveNote }) => {
   const { t, currentLanguage } = useTranslation();
-  const { firebaseUser, isSigningIn, signInWithGoogle } = useFirebase();
+  const { firebaseUser } = useFirebase();
   const { currentAccount } = useUserAccount();
   const isGoogleUser = isGoogleOrGmailUser(firebaseUser, currentAccount);
-
+  const authMode = getGeminiAuthMode(firebaseUser, currentAccount);
   const [transcribeMode, setTranscribeMode] = useState<'recorded' | 'live'>('live');
   const [isRecording, setIsRecording] = useState(false);
   const [isTranscribing, setIsTranscribing] = useState(false);
   const [languageHint, setLanguageHint] = useState<string>('');
+  const [targetTranslationLang, setTargetTranslationLang] = useState<string>(currentLanguage);
+  const [voiceCharacter, setVoiceCharacter] = useState<string>('mirror');
+  const [translatedOutput, setTranslatedOutput] = useState<string>('');
+  const [isTranslatingOutput, setIsTranslatingOutput] = useState(false);
+  const [isSavingTranslation, setIsSavingTranslation] = useState(false);
   const [transcriptionText, setTranscriptionText] = useState<string>('');
   const [interimText, setInterimText] = useState<string>('');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [requiresGoogleLogin, setRequiresGoogleLogin] = useState(false);
   const [infoNotice, setInfoNotice] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (isGoogleUser && requiresGoogleLogin) {
-      setErrorMessage(null);
-      setRequiresGoogleLogin(false);
-    }
-  }, [isGoogleUser, requiresGoogleLogin]);
   const [copied, setCopied] = useState(false);
   const [recordedUrl, setRecordedUrl] = useState<string | null>(null);
   const [recordedBlob, setRecordedBlob] = useState<Blob | null>(null);
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
   const [activeMicStream, setActiveMicStream] = useState<MediaStream | null>(null);
   const [audioPlayerEl, setAudioPlayerEl] = useState<HTMLAudioElement | null>(null);
+
+  const targetLangName = useMemo(
+    () => languages.find((l) => l.code === targetTranslationLang)?.name || 'English',
+    [targetTranslationLang]
+  );
+
+  useEffect(() => {
+    setTargetTranslationLang(currentLanguage);
+  }, [currentLanguage]);
+
+  useEffect(() => {
+    const srcText = transcriptionText.trim();
+    if (!srcText) {
+      setTranslatedOutput('');
+      return;
+    }
+    let cancelled = false;
+    setIsTranslatingOutput(true);
+    const timer = window.setTimeout(() => {
+      translateTexts({ out: srcText }, targetLangName)
+        .then((res) => {
+          if (!cancelled) {
+            setTranslatedOutput(res?.out || srcText);
+          }
+        })
+        .catch(() => {
+          if (!cancelled) setTranslatedOutput(srcText);
+        })
+        .finally(() => {
+          if (!cancelled) setIsTranslatingOutput(false);
+        });
+    }, 350);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [transcriptionText, targetLangName]);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -160,6 +205,10 @@ const AudioTranscribePanel: React.FC = () => {
 
   // --- Mode 1: Live Streaming Transcription (gemini-3.5-transcribe-live) ---
   const startLiveStreaming = async () => {
+    if (!isGoogleUser) {
+      setErrorMessage(t('aiLabGoogleLoginRequired' as TranslationKeys));
+      return;
+    }
     setErrorMessage(null);
     setInfoNotice(null);
     setInterimText('');
@@ -211,7 +260,7 @@ const AudioTranscribePanel: React.FC = () => {
           JSON.stringify({
             type: 'start',
             languageCodes: languageHint ? HINT_TO_BCP47[languageHint] || [] : [],
-            isGoogleUser,
+            authMode,
           })
         );
       };
@@ -235,14 +284,9 @@ const AudioTranscribePanel: React.FC = () => {
             setIsRecording(true);
           } else if (msg.type === 'error') {
             setIsTranscribing(false);
-            const presentation = resolveAiErrorPresentation({
-              error: msg,
-              isGoogleUser,
-              t,
-              fallbackKey: 'transcriptionErrorMsg',
-            });
-            setErrorMessage(presentation.message);
-            setRequiresGoogleLogin(presentation.requiresGoogleLogin);
+            setErrorMessage(
+              formatGeminiUiError(msg, isGoogleUser, t, t('transcriptionErrorMsg' as TranslationKeys))
+            );
             stopLiveStreaming();
           }
         } catch (err) {
@@ -281,8 +325,11 @@ const AudioTranscribePanel: React.FC = () => {
 
   // --- Mode 2: Pre-Recorded & Uploaded File Transcription (gemini-3.5-transcribe) ---
   const transcribeBlob = async (blob: Blob, mimeType: string) => {
+    if (!isGoogleUser) {
+      setErrorMessage(t('aiLabGoogleLoginRequired' as TranslationKeys));
+      return;
+    }
     setIsTranscribing(true);
-    setRequiresGoogleLogin(false);
     try {
       const base64Audio = await new Promise<string>((resolve, reject) => {
         const reader = new FileReader();
@@ -301,29 +348,30 @@ const AudioTranscribePanel: React.FC = () => {
         base64Audio,
         mimeType,
         languageHint || undefined,
-        { isGoogleUser }
+        authMode
       );
       if (!result.unavailable) {
         setTranscriptionText(result.transcription);
-        if (result.switchedToFreeModel) {
-          setInfoNotice(t('aiQuotaUsingFreeGeminiNote'));
-        }
-      } else if (result.requiresGoogleLogin || (result.quotaExceeded && !isGoogleUser)) {
-        await new Promise((r) => setTimeout(r, 200));
+      } else if (result.quotaExceeded || result.requiresGoogleLogin) {
+        await new Promise((r) => setTimeout(r, 250));
+        const quotaNotice =
+          !isGoogleUser || result.requiresGoogleLogin
+            ? t('aiLabGoogleLoginRequired' as TranslationKeys)
+            : t('aiLabQuotaBusyRetry' as TranslationKeys);
         const localText = localTranscriptRef.current.trim();
         if (localText) {
           setTranscriptionText(localText);
+          setInfoNotice(quotaNotice);
+        } else {
+          setInfoNotice(null);
+          setErrorMessage(quotaNotice);
         }
-        setErrorMessage(t('aiQuotaGoogleLoginRequired'));
-        setRequiresGoogleLogin(true);
       } else {
         await new Promise((r) => setTimeout(r, 250));
         const localText = localTranscriptRef.current.trim();
         if (localText) {
           setTranscriptionText(localText);
           setInfoNotice(t('usingLocalRecorder' as TranslationKeys));
-        } else if (result.quotaExceeded) {
-          setInfoNotice(t('aiQuotaTemporarilyBusy'));
         } else {
           setInfoNotice(t('automaticallyUsingLocalRecorder' as TranslationKeys));
         }
@@ -333,15 +381,15 @@ const AudioTranscribePanel: React.FC = () => {
       const localText = localTranscriptRef.current.trim();
       if (localText) {
         setTranscriptionText(localText);
+        if (isQuotaLimitError(err)) {
+          setInfoNotice(
+            formatGeminiUiError(err, isGoogleUser, t, t('aiLabQuotaBusyRetry' as TranslationKeys))
+          );
+        }
       } else {
-        const presentation = resolveAiErrorPresentation({
-          error: err,
-          isGoogleUser,
-          t,
-          fallbackKey: 'transcriptionErrorMsg',
-        });
-        setErrorMessage(presentation.message);
-        setRequiresGoogleLogin(presentation.requiresGoogleLogin);
+        setErrorMessage(
+          formatGeminiUiError(err, isGoogleUser, t, t('transcriptionErrorMsg' as TranslationKeys))
+        );
       }
     } finally {
       setIsTranscribing(false);
@@ -350,7 +398,6 @@ const AudioTranscribePanel: React.FC = () => {
 
   const startRecording = async () => {
     setErrorMessage(null);
-    setRequiresGoogleLogin(false);
     setInfoNotice(null);
     if (recordedUrl) {
       URL.revokeObjectURL(recordedUrl);
@@ -412,11 +459,10 @@ const AudioTranscribePanel: React.FC = () => {
     e.target.value = '';
     if (!file) return;
     if (file.size > 18 * 1024 * 1024) {
-      setErrorMessage(t('transcribeFileSizeErr'));
+      setErrorMessage(t('transcribeFileSizeErr' as TranslationKeys));
       return;
     }
     setErrorMessage(null);
-    setRequiresGoogleLogin(false);
     setInfoNotice(null);
     if (recordedUrl) {
       URL.revokeObjectURL(recordedUrl);
@@ -441,7 +487,6 @@ const AudioTranscribePanel: React.FC = () => {
     setTranscriptionText('');
     setInterimText('');
     setErrorMessage(null);
-    setRequiresGoogleLogin(false);
     setInfoNotice(null);
     if (recordedUrl) {
       URL.revokeObjectURL(recordedUrl);
@@ -487,7 +532,7 @@ const AudioTranscribePanel: React.FC = () => {
             }`}
           >
             <Radio size={14} />
-            <span>{t('transcribeModeLive')}</span>
+            <span>{t('transcribeModeLiveBtn' as TranslationKeys)}</span>
           </button>
           <button
             type="button"
@@ -500,35 +545,80 @@ const AudioTranscribePanel: React.FC = () => {
             }`}
           >
             <Upload size={14} />
-            <span>{t('transcribeModeRecordUpload')}</span>
+            <span>{t('transcribeModeRecordedBtn' as TranslationKeys)}</span>
           </button>
         </div>
 
         <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 max-w-lg mx-auto">
           {transcribeMode === 'live'
-            ? t('transcribeLiveInstruction')
+            ? t('transcribeLiveInstruction' as TranslationKeys)
             : t('transcribeInstruction' as TranslationKeys)}
         </p>
 
-        <div className="max-w-xs mx-auto text-left">
-          <label
-            htmlFor="transcribe-language-select"
-            className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1.5"
-          >
-            {t('transcribeLanguageLabel' as TranslationKeys)}
-          </label>
-          <select
-            id="transcribe-language-select"
-            value={languageHint}
-            onChange={(e) => setLanguageHint(e.target.value)}
-            disabled={isRecording || isTranscribing}
-            className="w-full p-2.5 rounded-xl bg-gray-100 dark:bg-slate-900 border border-gray-200 dark:border-slate-700 text-sm text-slate-800 dark:text-slate-200 focus:ring-2 focus:ring-emerald-dark"
-          >
-            <option value="">{t('transcribeLangAuto' as TranslationKeys)}</option>
-            <option value="Arabic">{t('transcribeLangArabic' as TranslationKeys)}</option>
-            <option value="Indonesian">{t('transcribeLangIndonesian' as TranslationKeys)}</option>
-            <option value="English">{t('transcribeLangEnglish' as TranslationKeys)}</option>
-          </select>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 max-w-2xl mx-auto text-left">
+          <div>
+            <label
+              htmlFor="transcribe-language-select"
+              className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1.5"
+            >
+              {t('transcribeLanguageLabel' as TranslationKeys)}
+            </label>
+            <select
+              id="transcribe-language-select"
+              value={languageHint}
+              onChange={(e) => setLanguageHint(e.target.value)}
+              disabled={isRecording || isTranscribing}
+              className="w-full p-2.5 rounded-xl bg-gray-100 dark:bg-slate-900 border border-gray-200 dark:border-slate-700 text-xs sm:text-sm text-slate-800 dark:text-slate-200 focus:ring-2 focus:ring-emerald-dark"
+            >
+              <option value="">{t('transcribeLangAuto' as TranslationKeys)}</option>
+              <option value="Arabic">{t('transcribeLangArabic' as TranslationKeys)}</option>
+              <option value="Indonesian">{t('transcribeLangIndonesian' as TranslationKeys)}</option>
+              <option value="English">{t('transcribeLangEnglish' as TranslationKeys)}</option>
+            </select>
+          </div>
+
+          <div>
+            <label
+              htmlFor="transcribe-target-lang-select"
+              className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1.5"
+            >
+              {t('aiLabTransTargetLangLabel' as TranslationKeys)}
+            </label>
+            <select
+              id="transcribe-target-lang-select"
+              value={targetTranslationLang}
+              onChange={(e) => setTargetTranslationLang(e.target.value)}
+              className="w-full p-2.5 rounded-xl bg-gray-100 dark:bg-slate-900 border border-gray-200 dark:border-slate-700 text-xs sm:text-sm text-slate-800 dark:text-slate-200 focus:ring-2 focus:ring-emerald-dark"
+            >
+              {languages.map((lang) => (
+                <option key={lang.code} value={lang.code}>
+                  {lang.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label
+              htmlFor="transcribe-voice-char-select"
+              className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1.5"
+            >
+              {t('aiLabTransVoiceLabel' as TranslationKeys)}
+            </label>
+            <select
+              id="transcribe-voice-char-select"
+              value={voiceCharacter}
+              onChange={(e) => setVoiceCharacter(e.target.value)}
+              className="w-full p-2.5 rounded-xl bg-gray-100 dark:bg-slate-900 border border-gray-200 dark:border-slate-700 text-xs sm:text-sm text-slate-800 dark:text-slate-200 focus:ring-2 focus:ring-emerald-dark"
+            >
+              <option value="mirror">{t('aiLabTransVoiceMirror' as TranslationKeys)}</option>
+              <option value="Kore">Kore</option>
+              <option value="Zephyr">Zephyr</option>
+              <option value="Puck">Puck</option>
+              <option value="Charon">Charon</option>
+              <option value="Fenrir">Fenrir</option>
+            </select>
+          </div>
         </div>
 
         <div className="flex flex-col items-center gap-3">
@@ -578,12 +668,12 @@ const AudioTranscribePanel: React.FC = () => {
               {isRecording ? (
                 <>
                   <StopCircle size={22} fill="currentColor" className="shrink-0" />
-                  <span>{t('stopLiveTranscribe')}</span>
+                  <span>{t('transcribeStopLiveBtn' as TranslationKeys)}</span>
                 </>
               ) : (
                 <>
                   <Radio size={22} className="shrink-0" />
-                  <span>{t('startLiveTranscribe')}</span>
+                  <span>{t('transcribeStartLiveBtn' as TranslationKeys)}</span>
                 </>
               )}
             </button>
@@ -628,7 +718,7 @@ const AudioTranscribePanel: React.FC = () => {
                 className="px-4 py-3.5 rounded-2xl font-bold text-sm border border-emerald-600/30 bg-emerald-50 dark:bg-emerald-900/20 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 flex items-center gap-2 min-h-[44px] disabled:opacity-50"
               >
                 <Upload size={18} />
-                <span>{t('uploadAudioFile')}</span>
+                <span>{t('transcribeUploadAudioBtn' as TranslationKeys)}</span>
               </button>
             </>
           )}
@@ -642,22 +732,9 @@ const AudioTranscribePanel: React.FC = () => {
         )}
 
         {errorMessage && (
-          <div className="p-3 bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-300 rounded-xl flex flex-wrap items-center justify-between gap-2.5 text-xs sm:text-sm max-w-md mx-auto text-left">
-            <div className="flex items-center gap-2 min-w-0 flex-1">
-              <AlertCircle size={18} className="shrink-0" />
-              <span className="break-words min-w-0">{errorMessage}</span>
-            </div>
-            {requiresGoogleLogin && !isGoogleUser && (
-              <button
-                type="button"
-                disabled={isSigningIn}
-                onClick={() => void signInWithGoogle()}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-dark text-white text-xs font-bold hover:opacity-90 disabled:opacity-50 shrink-0"
-              >
-                <LogIn size={13} />
-                <span>{isSigningIn ? t('authGoogleSigningIn') : t('authGoogleLoginBtn')}</span>
-              </button>
-            )}
+          <div className="p-3 bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-300 rounded-xl flex items-center justify-center gap-2 text-xs sm:text-sm max-w-md mx-auto">
+            <AlertCircle size={18} className="shrink-0" />
+            <span className="break-words min-w-0">{errorMessage}</span>
           </div>
         )}
       </div>
@@ -753,6 +830,76 @@ const AudioTranscribePanel: React.FC = () => {
             {t('noTranscriptionOutput' as TranslationKeys)}
           </p>
         )}
+      </div>
+
+      {/* Live Target Language Translation Result Box */}
+      <div className="bg-white dark:bg-slate-800 rounded-2xl p-4 sm:p-6 shadow-sm border border-slate-100 dark:border-slate-700 space-y-3 min-w-0 overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-bold text-emerald-700 dark:text-emerald-300 flex items-center gap-2">
+            <Languages size={17} className="shrink-0" />
+            <span>
+              {t('aiLabTransOutputHeading' as TranslationKeys, { lang: targetLangName })}
+            </span>
+          </h3>
+          {translatedOutput && (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  void speakWithWebSpeech({
+                    text: translatedOutput,
+                    lang: mapLanguageToBcp47(targetTranslationLang),
+                    isArabic: targetTranslationLang === 'ar',
+                  })
+                }
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold hover:bg-slate-200 dark:hover:bg-slate-600 min-h-[34px]"
+              >
+                <Volume2 size={14} />
+                <span>{t('aiLabBtnListen' as TranslationKeys)}</span>
+              </button>
+              {onSaveNote && (
+                <button
+                  type="button"
+                  disabled={isSavingTranslation}
+                  onClick={async () => {
+                    setIsSavingTranslation(true);
+                    try {
+                      await onSaveNote(
+                        'translation',
+                        `${t('transcribeTabTitle' as TranslationKeys)} (${targetLangName})`,
+                        `${displayFull}\n->\n${translatedOutput}`
+                      );
+                    } finally {
+                      setIsSavingTranslation(false);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300 text-xs font-semibold hover:bg-emerald-100 min-h-[34px] disabled:opacity-50"
+                >
+                  <BookmarkPlus size={14} />
+                  <span>{isSavingTranslation ? t('aiLabBtnSaving' as TranslationKeys) : t('save' as TranslationKeys)}</span>
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div
+          dir={targetTranslationLang === 'ar' || targetTranslationLang === 'fa' || targetTranslationLang === 'ur' ? 'rtl' : 'ltr'}
+          className="p-4 rounded-xl bg-emerald-50/50 dark:bg-emerald-950/20 border border-emerald-200/80 dark:border-emerald-800/40 min-h-[96px] text-sm sm:text-base text-slate-800 dark:text-slate-100 leading-relaxed whitespace-pre-wrap break-words"
+        >
+          {isTranslatingOutput ? (
+            <span className="inline-flex items-center gap-2 text-xs text-emerald-700 dark:text-emerald-300">
+              <Loader2 size={14} className="animate-spin" />
+              {t('translating' as TranslationKeys)}...
+            </span>
+          ) : translatedOutput ? (
+            translatedOutput
+          ) : (
+            <span className="text-slate-400 text-sm italic">
+              {t('aiLabTransOutputEmpty' as TranslationKeys)}
+            </span>
+          )}
+        </div>
       </div>
     </div>
   );
