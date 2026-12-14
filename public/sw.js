@@ -1,10 +1,6 @@
-const SW_BUILD_ID = '__IQRO_SW_BUILD_ID__';
-const CACHE_NAME =
-  'iqro-quran-' + (SW_BUILD_ID.includes('__') ? 'dev' : SW_BUILD_ID);
+const CACHE_NAME = 'iqro-quran-v13';
 const MUROTAL_AUDIO_CACHE = 'iqro-murotal-audio-v1';
 const ASSETS_TO_CACHE = [
-  '/',
-  '/index.html',
   '/manifest.json',
   '/favicon.gif',
   '/assets/aistudio/IQRO_Quran_logo_1848fd23.jpg',
@@ -19,23 +15,10 @@ function fetchWithTimeout(request, timeoutMs) {
   });
 }
 
-function isHashedViteAsset(pathname) {
-  return (
-    pathname.startsWith('/assets/') &&
-    /-[a-zA-Z0-9_-]{6,}\.(js|css|mjs)$/i.test(pathname)
-  );
-}
-
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => {
-      return Promise.allSettled(
-        ASSETS_TO_CACHE.map((asset) =>
-          fetch(new Request(asset, { cache: 'no-store' }))
-            .then((res) => (res && res.ok ? cache.put(asset, res) : undefined))
-            .catch(() => undefined)
-        )
-      );
+      return Promise.allSettled(ASSETS_TO_CACHE.map((asset) => cache.add(asset)));
     })
   );
   self.skipWaiting();
@@ -59,11 +42,6 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('message', (event) => {
   const data = event.data;
   if (!data || !data.type) return;
-
-  if (data.type === 'SKIP_WAITING') {
-    self.skipWaiting();
-    return;
-  }
 
   if (data.type === 'CACHE_MUROTAL_AUDIO' && typeof data.url === 'string') {
     event.waitUntil(
@@ -110,33 +88,6 @@ async function buildRangeAudioResponse(cachedResponse, rangeHeader) {
       'Accept-Ranges': 'bytes',
     },
   });
-}
-
-async function cacheFirst(request) {
-  const cache = await caches.open(CACHE_NAME);
-  const cached = await cache.match(request);
-  if (cached) return cached;
-
-  const networkResponse = await fetch(request);
-  if (networkResponse && networkResponse.ok) {
-    cache.put(request, networkResponse.clone());
-  }
-  return networkResponse;
-}
-
-async function networkFirst(request, timeoutMs = 4500) {
-  const cache = await caches.open(CACHE_NAME);
-  try {
-    const freshRequest = new Request(request, { cache: 'no-store' });
-    const networkResponse = await fetchWithTimeout(freshRequest, timeoutMs);
-    if (networkResponse && networkResponse.ok) {
-      cache.put(request, networkResponse.clone());
-    }
-    return networkResponse;
-  } catch {
-    const cached = await cache.match(request);
-    return cached || Response.error();
-  }
 }
 
 async function staleWhileRevalidate(request) {
@@ -190,7 +141,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Never cache Vite dev module files, timestamped chunks, version manifest, or SW script itself
+  // Never cache Vite dev module files, timestamped chunks, or HMR resources
   if (
     url.origin === self.location.origin &&
     (url.pathname.startsWith('/@') ||
@@ -198,7 +149,6 @@ self.addEventListener('fetch', (event) => {
       url.pathname.endsWith('.tsx') ||
       url.pathname.endsWith('.ts') ||
       url.pathname === '/_aistudio-iframe.js' ||
-      url.pathname === '/version.json' ||
       url.searchParams.has('t') ||
       url.searchParams.has('v') ||
       url.pathname === '/sw.js')
@@ -207,6 +157,7 @@ self.addEventListener('fetch', (event) => {
   }
 
   // Serve cached Murotal MP3 audio offline (with HTTP Range support for seeking)
+  // Let cross-origin ayah streams (cdn.islamic.network / everyayah.com) bypass SW so Chrome handles Range media natively
   if (url.pathname.endsWith('.mp3')) {
     if (
       url.origin !== self.location.origin &&
@@ -257,15 +208,18 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // HTML navigations: Network-First with cache: 'no-store' so new deployments load immediately
+  // HTML navigations: Network-First (8000ms, no-store) -> cached shell fallback for unstable connections
   if (request.mode === 'navigate') {
     event.respondWith(
       caches.open(CACHE_NAME).then(async (cache) => {
         try {
-          const freshNavRequest = new Request(request, { cache: 'no-store' });
-          const networkResponse = await fetchWithTimeout(freshNavRequest, 6000);
+          const freshReq = new Request(request.url, {
+            method: 'GET',
+            headers: request.headers,
+            cache: 'no-store',
+          });
+          const networkResponse = await fetchWithTimeout(freshReq, 8000);
           if (networkResponse && networkResponse.status === 200) {
-            cache.put('/', networkResponse.clone());
             cache.put('/index.html', networkResponse.clone());
           }
           return networkResponse;
@@ -281,23 +235,31 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Content-hashed Vite JS/CSS bundles in /assets/ are immutable -> Cache-First
-  if (url.origin === self.location.origin && isHashedViteAsset(url.pathname)) {
-    event.respondWith(cacheFirst(request));
-    return;
-  }
-
-  // Manifest and unhashed local static files: Network-First (no-store) -> offline cache fallback
+  // Same-origin static assets (JS, CSS, images, icons, JSON): Stale-While-Revalidate for instant reload
   if (
     url.origin === self.location.origin &&
-    (url.pathname === '/manifest.json' ||
-      url.pathname.startsWith('/assets/') ||
+    (url.pathname.startsWith('/assets/') ||
       /\.(js|css|png|jpg|jpeg|gif|svg|webp|woff2?|json)$/i.test(url.pathname))
   ) {
-    event.respondWith(networkFirst(request, 4500));
+    event.respondWith(staleWhileRevalidate(request));
     return;
   }
 
   // Default fallback: Network-First with timeout
-  event.respondWith(networkFirst(request, 3500));
+  event.respondWith(
+    fetchWithTimeout(request, 3000)
+      .then((networkResponse) => {
+        if (networkResponse && networkResponse.status === 200 && url.origin === self.location.origin) {
+          const responseToCache = networkResponse.clone();
+          caches.open(CACHE_NAME).then((cache) => {
+            cache.put(request, responseToCache);
+          });
+        }
+        return networkResponse;
+      })
+      .catch(async () => {
+        const cached = await caches.match(request);
+        return cached || Response.error();
+      })
+  );
 });
