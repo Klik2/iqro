@@ -1,12 +1,13 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Languages, Mic, StopCircle, AlertCircle, Volume2, BookmarkPlus, LogIn } from 'lucide-react';
+import { Languages, Mic, StopCircle, AlertCircle, Volume2, BookmarkPlus } from 'lucide-react';
 import { decodeAudio, decodeAudioData, encodeAudio } from '../../services/geminiService';
 import { languages, useTranslation } from '../../contexts/LanguageContext';
 import { mapLanguageToBcp47, speakWithWebSpeech } from '../../utils/webSpeech';
 import AudioWaveform from '../AudioWaveform';
 import { useFirebase } from '../../contexts/FirebaseContext';
 import { useUserAccount } from '../../contexts/UserAccountContext';
-import { isGoogleOrGmailUser, resolveAiErrorPresentation } from '../../utils/aiQuotaAuth';
+import { formatGeminiUiError, getGeminiAuthMode, isGoogleOrGmailUser } from '../../utils/authHelpers';
+import { getVerifiedGeminiAuthToken } from '../../utils/geminiAuthHeaders';
 
 interface LiveTranslatePanelProps {
   onSaveNote: (kind: 'translation', title: string, summary: string) => Promise<void>;
@@ -16,27 +17,19 @@ type StatusPhase = 'ready' | 'connecting' | 'active' | 'stopped';
 
 const LiveTranslatePanel: React.FC<LiveTranslatePanelProps> = ({ onSaveNote }) => {
   const { t, currentLanguage, isRTL } = useTranslation();
-  const { firebaseUser, isSigningIn, signInWithGoogle } = useFirebase();
+  const { firebaseUser } = useFirebase();
   const { currentAccount } = useUserAccount();
   const isGoogleUser = isGoogleOrGmailUser(firebaseUser, currentAccount);
-
+  const authMode = getGeminiAuthMode(firebaseUser, currentAccount);
   const [targetLang, setTargetLang] = useState('ar');
   const [voiceName, setVoiceName] = useState('mirror');
   const [isActive, setIsActive] = useState(false);
   const [statusPhase, setStatusPhase] = useState<StatusPhase>('ready');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [requiresGoogleLogin, setRequiresGoogleLogin] = useState(false);
   const [inputTranscript, setInputTranscript] = useState('');
   const [outputTranscript, setOutputTranscript] = useState('');
   const [micStream, setMicStream] = useState<MediaStream | null>(null);
   const [isSaving, setIsSaving] = useState(false);
-
-  useEffect(() => {
-    if (isGoogleUser && requiresGoogleLogin) {
-      setErrorMsg(null);
-      setRequiresGoogleLogin(false);
-    }
-  }, [isGoogleUser, requiresGoogleLogin]);
 
   const wsRef = useRef<WebSocket | null>(null);
   const inputCtxRef = useRef<AudioContext | null>(null);
@@ -106,7 +99,6 @@ const LiveTranslatePanel: React.FC<LiveTranslatePanelProps> = ({ onSaveNote }) =
 
   const startSession = async () => {
     setErrorMsg(null);
-    setRequiresGoogleLogin(false);
     setInputTranscript('');
     setOutputTranscript('');
     setStatusPhase('connecting');
@@ -125,6 +117,7 @@ const LiveTranslatePanel: React.FC<LiveTranslatePanelProps> = ({ onSaveNote }) =
         await outputCtxRef.current.resume().catch(() => {});
       }
 
+      const verifiedToken = await getVerifiedGeminiAuthToken();
       const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       const ws = new WebSocket(`${wsProtocol}//${window.location.host}/api/gemini/live-translate`);
       wsRef.current = ws;
@@ -162,7 +155,7 @@ const LiveTranslatePanel: React.FC<LiveTranslatePanelProps> = ({ onSaveNote }) =
             type: 'start',
             targetLanguageCode: targetLang,
             voiceName,
-            isGoogleUser,
+            ...(verifiedToken ? { token: verifiedToken, authMode } : { authMode: 'guest' }),
           })
         );
       };
@@ -202,14 +195,7 @@ const LiveTranslatePanel: React.FC<LiveTranslatePanelProps> = ({ onSaveNote }) =
             playingSourcesRef.current.clear();
             nextStartTimeRef.current = 0;
           } else if (msg.type === 'error') {
-            const presentation = resolveAiErrorPresentation({
-              error: msg,
-              isGoogleUser,
-              t,
-              fallbackKey: 'aiLabTransErrFailed',
-            });
-            setErrorMsg(presentation.message);
-            setRequiresGoogleLogin(presentation.requiresGoogleLogin);
+            setErrorMsg(formatGeminiUiError(msg, isGoogleUser, t, t('aiLabTransErrFailed')));
             stopSession();
           }
         } catch (err) {
@@ -226,7 +212,7 @@ const LiveTranslatePanel: React.FC<LiveTranslatePanelProps> = ({ onSaveNote }) =
         setIsActive(false);
       };
     } catch (err: any) {
-      setErrorMsg(err?.message || t('aiLabTransErrMic'));
+      setErrorMsg(formatGeminiUiError(err, isGoogleUser, t, t('aiLabTransErrMic')));
       stopSession();
     }
   };
@@ -322,22 +308,9 @@ const LiveTranslatePanel: React.FC<LiveTranslatePanelProps> = ({ onSaveNote }) =
         </div>
 
         {errorMsg && (
-          <div className="p-3 rounded-xl bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-800 text-xs text-red-700 dark:text-red-300 flex flex-wrap items-center justify-between gap-2.5">
-            <div className="flex items-center gap-2 min-w-0 flex-1">
-              <AlertCircle size={16} className="shrink-0" />
-              <span className="break-words">{errorMsg}</span>
-            </div>
-            {requiresGoogleLogin && !isGoogleUser && (
-              <button
-                type="button"
-                disabled={isSigningIn}
-                onClick={() => void signInWithGoogle()}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-dark text-white text-xs font-bold hover:opacity-90 disabled:opacity-50 shrink-0"
-              >
-                <LogIn size={13} />
-                <span>{isSigningIn ? t('authGoogleSigningIn') : t('authGoogleLoginBtn')}</span>
-              </button>
-            )}
+          <div className="p-3 rounded-xl bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-800 text-xs text-red-700 dark:text-red-300 flex items-center gap-2">
+            <AlertCircle size={16} className="shrink-0" />
+            <span>{errorMsg}</span>
           </div>
         )}
       </div>
