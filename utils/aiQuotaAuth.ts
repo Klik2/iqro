@@ -92,7 +92,7 @@ export function resolveAiErrorPresentation(params: {
 
   if (needsGoogle) {
     return {
-      message: t('aiQuotaGoogleLoginRequired'),
+      message: t('aiLabGoogleLoginRequired'),
       isQuota: true,
       requiresGoogleLogin: true,
     };
@@ -100,7 +100,7 @@ export function resolveAiErrorPresentation(params: {
 
   if (quotaHit) {
     return {
-      message: t('aiQuotaTemporarilyBusy'),
+      message: t('aiLabQuotaBusyRetry'),
       isQuota: true,
       requiresGoogleLogin: false,
     };
