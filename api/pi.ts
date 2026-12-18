@@ -137,9 +137,11 @@ async function handlePiLogin(req: ServerlessRequest, res: ServerResponse): Promi
 
 export default async function handler(req: ServerlessRequest, res: ServerResponse): Promise<void> {
   const url = new URL(req.url || '/api/pi', 'http://localhost');
-  const subPath = (
-    url.searchParams.get('path') || url.pathname.replace(/^\/api\/pi\/?/, '')
-  ).replace(/\/$/, '');
+  const pathParam = url.searchParams.getAll('path').filter(Boolean).join('/');
+  const subPath = (pathParam || url.pathname.replace(/^\/api\/pi\/?/, '')).replace(
+    /^\/+|\/+$/g,
+    ''
+  );
 
   if (subPath === 'status') {
     if (req.method !== 'GET') {
