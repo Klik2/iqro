@@ -1,10 +1,21 @@
-import React, { useState, useEffect } from 'react';
+import React from 'react';
 import { Link } from 'react-router-dom';
-import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from 'recharts';
-import { fetchAllSurahs } from '../services/quranService';
-import { LoadingSpinner } from '../components/ui/Feedback';
 import { useTranslation, TranslationKeys } from '../contexts/LanguageContext';
-import { HeartHandshake, Heart, ClipboardCheck, ArrowRight, BookOpen, Award, BarChart3 } from 'lucide-react';
+import {
+  HeartHandshake,
+  Heart,
+  ClipboardCheck,
+  ArrowRight,
+  BookOpen,
+  Award,
+  BarChart3,
+  GraduationCap,
+  Mic,
+  AudioLines,
+  Box,
+  BookHeart,
+  ScrollText,
+} from 'lucide-react';
 import AskIqdSvgIcon from '../components/ui/AskIqdIcon';
 import { useLastLearning } from '../hooks/useLastLearning';
 import { triggerHaptic } from '../utils/haptics';
@@ -13,33 +24,9 @@ import DailyDuaToast from '../components/dashboard/DailyDuaToast';
 import SyncStatusWidget from '../components/dashboard/SyncStatusWidget';
 
 const BISMILLAH_ARABIC = 'بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ';
-const COLORS = ['#036666', '#D4AF37']; // Emerald and Gold
 
 const Dashboard: React.FC = () => {
-  const [stats, setStats] = useState<{ name: string; value: number }[]>([]);
-  const [loading, setLoading] = useState(true);
   const { t, isRTL } = useTranslation();
-
-  useEffect(() => {
-    const getStats = async () => {
-      try {
-        setLoading(true);
-        const surahs = await fetchAllSurahs();
-        const makkiyah = surahs.filter(s => s.revelationType === 'Meccan').length;
-        const madaniyah = surahs.filter(s => s.revelationType === 'Medinan').length;
-        setStats([
-          { name: t('makkiyah' as TranslationKeys), value: makkiyah },
-          { name: t('madaniyah' as TranslationKeys), value: madaniyah },
-        ]);
-      } catch (error) {
-        console.error("Failed to fetch surah stats", error);
-      } finally {
-        setLoading(false);
-      }
-    };
-    getStats();
-  }, [t]);
-
   const lastLearning = useLastLearning();
 
   const heroTarget = (() => {
@@ -67,6 +54,57 @@ const Dashboard: React.FC = () => {
     };
   })();
 
+  const mainMenuItems = [
+    {
+      to: '/iqro',
+      icon: BookOpen,
+      label: t('dashboardMenuIqroLabel' as TranslationKeys),
+      desc: t('dashboardMenuIqroDesc' as TranslationKeys),
+    },
+    {
+      to: '/guru-ngaji',
+      icon: GraduationCap,
+      label: t('dashboardMenuKelasLabel' as TranslationKeys),
+      desc: t('dashboardMenuKelasDesc' as TranslationKeys),
+    },
+    {
+      to: '/mushaf',
+      icon: BookOpen,
+      label: t('dashboardMenuMushafLabel' as TranslationKeys),
+      desc: t('dashboardMenuMushafDesc' as TranslationKeys),
+    },
+    {
+      to: '/setoran-berhadiah',
+      icon: Mic,
+      label: t('dashboardMenuSetoranLabel' as TranslationKeys),
+      desc: t('dashboardMenuSetoranDesc' as TranslationKeys),
+    },
+    {
+      to: '/murotal',
+      icon: AudioLines,
+      label: t('dashboardMenuMurotalLabel' as TranslationKeys),
+      desc: t('dashboardMenuMurotalDesc' as TranslationKeys),
+    },
+    {
+      to: '/makhraj-3d',
+      icon: Box,
+      label: t('dashboardMenuMakhraj3dLabel' as TranslationKeys),
+      desc: t('dashboardMenuMakhraj3dDesc' as TranslationKeys),
+    },
+    {
+      to: '/doa',
+      icon: BookHeart,
+      label: t('dashboardMenuDoaLabel' as TranslationKeys),
+      desc: t('dashboardMenuDoaDesc' as TranslationKeys),
+    },
+    {
+      to: '/tafsir',
+      icon: ScrollText,
+      label: t('dashboardMenuTafsirLabel' as TranslationKeys),
+      desc: t('dashboardMenuTafsirDesc' as TranslationKeys),
+    },
+  ];
+
   return (
     <div dir={isRTL ? 'rtl' : 'ltr'} className="space-y-6 sm:space-y-8 w-full min-w-0 max-w-6xl mx-auto">
       {/* Bismillah Header */}
@@ -80,57 +118,7 @@ const Dashboard: React.FC = () => {
         </p>
       </div>
 
-      {/* 1. Refleksi Hari Ini (directly under Bismillah / top bar header) */}
-      <ReflectionOfTheDay />
-
-      {/* 2. Statistik Al-Qur'an (directly under Refleksi Hari Ini) */}
-      <div className="bg-white dark:bg-dark-blue-card p-4 sm:p-6 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-700 min-w-0">
-        <h2 className="text-lg sm:text-xl font-bold mb-4 text-emerald-dark dark:text-white">{t('quranStats' as TranslationKeys)}</h2>
-        {loading ? (
-          <div className="h-56 sm:h-64 flex items-center justify-center"><LoadingSpinner /></div>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-center min-w-0">
-            <div className="h-56 sm:h-64 w-full min-w-0">
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie
-                    data={stats}
-                    cx="50%"
-                    cy="50%"
-                    labelLine={false}
-                    outerRadius={100}
-                    fill="#8884d8"
-                    dataKey="value"
-                    nameKey="name"
-                    label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}
-                  >
-                    {stats.map((entry, index) => (
-                      <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
-                    ))}
-                  </Pie>
-                  <Tooltip wrapperStyle={{ zIndex: 10 }}/>
-                </PieChart>
-              </ResponsiveContainer>
-            </div>
-            <div className="text-center md:text-start">
-              <h3 className="text-lg font-semibold">{t('surahType' as TranslationKeys)}</h3>
-              <p className="text-gray-600 dark:text-gray-300">{t('totalSurahs' as TranslationKeys)} 114 {t('surahSuffix' as TranslationKeys)}</p>
-              <div className="mt-4 space-y-2">
-                <div className="flex items-center justify-center md:justify-start gap-2">
-                  <div className="w-4 h-4 rounded-full bg-[#036666]"></div>
-                  <span>{t('makkiyah' as TranslationKeys)}: {stats.find(s => s.name === t('makkiyah' as TranslationKeys))?.value} {t('surahSuffix' as TranslationKeys)}</span>
-                </div>
-                <div className="flex items-center justify-center md:justify-start gap-2">
-                  <div className="w-4 h-4 rounded-full bg-[#D4AF37]"></div>
-                  <span>{t('madaniyah' as TranslationKeys)}: {stats.find(s => s.name === t('madaniyah' as TranslationKeys))?.value} {t('surahSuffix' as TranslationKeys)}</span>
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* 3. Primary Hero Action: Lanjutkan Belajar Terakhir + Akses Cepat Setoran & Analisis Suara */}
+      {/* 1. Primary Hero Action: Lanjutkan Progres - Belajar Iqro + Akses Cepat */}
       <section
         aria-label={t('continueLastLearningBtn' as TranslationKeys)}
         className="rounded-2xl bg-[#036666] dark:bg-[#024d4d] text-white p-5 sm:p-7 shadow-md border border-[#0d9488] min-w-0"
@@ -199,7 +187,45 @@ const Dashboard: React.FC = () => {
         </div>
       </section>
 
-      {/* 4. Monitor Learning Progress Box Button (replaces Progres Belajar cards on Dashboard) */}
+      {/* 2. Main Learning Menu (8 feature boxes positioned directly above Refleksi Hari Ini) */}
+      <section aria-labelledby="dashboard-main-menu-heading" className="space-y-3 sm:space-y-4 min-w-0">
+        <h2
+          id="dashboard-main-menu-heading"
+          className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white tracking-tight"
+        >
+          {t('mainLearningMenuHeading' as TranslationKeys)}
+        </h2>
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
+          {mainMenuItems.map((item) => {
+            const Icon = item.icon;
+            return (
+              <Link
+                key={item.to}
+                to={item.to}
+                onClick={() => triggerHaptic('tap')}
+                className="group rounded-2xl bg-white dark:bg-[#1a2232] border border-slate-200 dark:border-slate-700/80 hover:border-emerald-500 dark:hover:border-emerald-400 p-4 sm:p-5 shadow-sm hover:shadow-md transition-all flex flex-col items-start gap-2.5 text-start min-h-[118px]"
+              >
+                <div className="w-9 h-9 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                  <Icon className="w-5 h-5" />
+                </div>
+                <div className="min-w-0 w-full space-y-1">
+                  <h3 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white leading-snug break-words">
+                    {item.label}
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 leading-snug break-words">
+                    {item.desc}
+                  </p>
+                </div>
+              </Link>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* 3. Refleksi Hari Ini */}
+      <ReflectionOfTheDay />
+
+      {/* 3. Monitor Learning Progress Box Button */}
       <Link
         to="/progres-belajar"
         onClick={() => triggerHaptic('tap')}
@@ -225,10 +251,10 @@ const Dashboard: React.FC = () => {
         </div>
       </Link>
 
-      {/* 6. Status Sinkronisasi Offline (directly above Donation Banner) */}
+      {/* 4. Status Sinkronisasi Offline */}
       <SyncStatusWidget />
 
-      {/* 8. Bottom Donation Banner for IQRO Quran App Development */}
+      {/* 5. Bottom Donation Banner */}
       <section
         aria-label={t('dashboardDonationBannerTitle' as TranslationKeys)}
         className="rounded-2xl bg-[#4f1d7a] text-white p-5 sm:p-6 shadow-md border border-[#6b21a8] min-w-0"
@@ -260,7 +286,7 @@ const Dashboard: React.FC = () => {
         </div>
       </section>
 
-      {/* 9. Bottom Review Form Banner (directly above bottom nav / footer) */}
+      {/* 6. Bottom Review Form Banner */}
       <section
         aria-label={t('dashboardReviewBannerTitle' as TranslationKeys)}
         className="rounded-2xl bg-white dark:bg-dark-blue-card p-5 sm:p-6 shadow-md border-2 border-emerald-dark/25 dark:border-emerald-light/30 min-w-0"
@@ -286,6 +312,23 @@ const Dashboard: React.FC = () => {
           </div>
         </div>
       </section>
+
+      {/* 7. Public App Purpose & Legal Links (OAuth & SEO visibility without login) */}
+      <footer className="rounded-2xl bg-slate-50 dark:bg-dark-blue-card/80 border border-slate-200 dark:border-slate-700/80 p-4 sm:p-5 text-center space-y-2">
+        <p className="text-xs sm:text-sm font-bold text-emerald-dark dark:text-emerald-light">
+          IQRO Quran Digital
+        </p>
+        <p className="text-xs text-slate-600 dark:text-slate-300 max-w-2xl mx-auto leading-relaxed">
+          Free Islamic education web application for learning Huruf Hijaiyah, Iqro Vol. 1–6, reading Al-Qur&apos;an Mushaf, listening to 30 Juz Murotal, studying 3D Makhraj &amp; Tajwid, and optional Google Classroom / Drive learning sync—accessible openly without login.
+        </p>
+        <div className="flex flex-wrap items-center justify-center gap-3 text-xs font-semibold text-emerald-dark dark:text-emerald-light pt-1">
+          <a href="/page.html" className="hover:underline">About App</a>
+          <span aria-hidden="true" className="text-slate-400">|</span>
+          <Link to="/privacy" className="hover:underline">{t('privacyPolicy' as TranslationKeys)}</Link>
+          <span aria-hidden="true" className="text-slate-400">|</span>
+          <Link to="/terms" className="hover:underline">{t('termsOfService' as TranslationKeys)}</Link>
+        </div>
+      </footer>
 
       <DailyDuaToast />
     </div>
