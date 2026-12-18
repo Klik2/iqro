@@ -1,8 +1,11 @@
-const CACHE_NAME = 'iqro-quran-v13';
+const CACHE_NAME = 'iqro-quran-v17';
 const MUROTAL_AUDIO_CACHE = 'iqro-murotal-audio-v1';
 const ASSETS_TO_CACHE = [
   '/manifest.json',
-  '/favicon.gif',
+  '/favicon-32x32.png',
+  '/icons/icon-192x192.png',
+  '/icons/icon-512x512.png',
+  '/icons/apple-touch-icon.png',
   '/assets/aistudio/IQRO_Quran_logo_1848fd23.jpg',
   '/assets/iqro-quran-icon.svg',
 ];
@@ -179,11 +182,10 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Google Fonts & Tailwind CDN: Stale-While-Revalidate for fast reloads on unstable networks
+  // Google Fonts: Stale-While-Revalidate for fast reloads on unstable networks
   if (
     url.hostname === 'fonts.googleapis.com' ||
-    url.hostname === 'fonts.gstatic.com' ||
-    url.hostname === 'cdn.tailwindcss.com'
+    url.hostname === 'fonts.gstatic.com'
   ) {
     event.respondWith(staleWhileRevalidate(request));
     return;
@@ -208,8 +210,15 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // HTML navigations: Network-First (8000ms, no-store) -> cached shell fallback for unstable connections
+  // HTML navigations: Network-First (8000ms, no-store) -> cached page fallback keyed by pathname
   if (request.mode === 'navigate') {
+    const isStaticDoc =
+      url.origin === self.location.origin &&
+      (url.pathname === '/page.html' ||
+        url.pathname === '/privacy.html' ||
+        url.pathname === '/terms.html');
+    const cacheKey = isStaticDoc ? url.pathname : '/index.html';
+
     event.respondWith(
       caches.open(CACHE_NAME).then(async (cache) => {
         try {
@@ -220,14 +229,14 @@ self.addEventListener('fetch', (event) => {
           });
           const networkResponse = await fetchWithTimeout(freshReq, 8000);
           if (networkResponse && networkResponse.status === 200) {
-            cache.put('/index.html', networkResponse.clone());
+            cache.put(cacheKey, networkResponse.clone());
           }
           return networkResponse;
         } catch {
           const cached =
             (await cache.match(request)) ||
-            (await cache.match('/index.html')) ||
-            (await cache.match('/'));
+            (await cache.match(cacheKey)) ||
+            (!isStaticDoc ? await cache.match('/') : undefined);
           return cached || Response.error();
         }
       })
