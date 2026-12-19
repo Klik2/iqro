@@ -313,23 +313,6 @@ const Dashboard: React.FC = () => {
         </div>
       </section>
 
-      {/* 7. Public App Purpose & Legal Links (OAuth & SEO visibility without login) */}
-      <footer className="rounded-2xl bg-slate-50 dark:bg-dark-blue-card/80 border border-slate-200 dark:border-slate-700/80 p-4 sm:p-5 text-center space-y-2">
-        <p className="text-xs sm:text-sm font-bold text-emerald-dark dark:text-emerald-light">
-          IQRO Quran Digital
-        </p>
-        <p className="text-xs text-slate-600 dark:text-slate-300 max-w-2xl mx-auto leading-relaxed">
-          Free Islamic education web application for learning Huruf Hijaiyah, Iqro Vol. 1–6, reading Al-Qur&apos;an Mushaf, listening to 30 Juz Murotal, studying 3D Makhraj &amp; Tajwid, and optional Google Classroom / Drive learning sync—accessible openly without login.
-        </p>
-        <div className="flex flex-wrap items-center justify-center gap-3 text-xs font-semibold text-emerald-dark dark:text-emerald-light pt-1">
-          <a href="/page.html" className="hover:underline">About App</a>
-          <span aria-hidden="true" className="text-slate-400">|</span>
-          <Link to="/privacy" className="hover:underline">{t('privacyPolicy' as TranslationKeys)}</Link>
-          <span aria-hidden="true" className="text-slate-400">|</span>
-          <Link to="/terms" className="hover:underline">{t('termsOfService' as TranslationKeys)}</Link>
-        </div>
-      </footer>
-
       <DailyDuaToast />
     </div>
   );

@@ -89,29 +89,6 @@ const Welcome: React.FC<{ onFinish: () => void }> = ({ onFinish }) => {
                     {currentText}
                     <span className="animate-ping">|</span>
                 </h1>
-                <div className="mt-8 max-w-lg mx-auto space-y-3 text-xs sm:text-sm text-slate-600 dark:text-slate-300">
-                    <p className="leading-relaxed">
-                        Free offline-capable Islamic education web app to learn Huruf Hijaiyah, Iqro Vol. 1–6, read the Digital Al-Qur&apos;an Mushaf, listen to Murotal 30 Juz, and practice Tajwid without requiring login.
-                    </p>
-                    <div className="flex flex-wrap items-center justify-center gap-3 font-semibold text-emerald-dark dark:text-emerald-light">
-                        <a href="/page.html" className="underline hover:opacity-80">About App</a>
-                        <span aria-hidden="true" className="text-slate-400">|</span>
-                        <a href="/privacy.html" className="underline hover:opacity-80">{t('privacyPolicy' as TranslationKeys)}</a>
-                        <span aria-hidden="true" className="text-slate-400">|</span>
-                        <a href="/terms.html" className="underline hover:opacity-80">{t('termsOfService' as TranslationKeys)}</a>
-                    </div>
-                    <button
-                        type="button"
-                        onClick={() => {
-                            stopWebSpeech();
-                            onFinish();
-                            navigate('/');
-                        }}
-                        className="inline-flex items-center justify-center px-4 py-2 rounded-xl bg-emerald-dark text-white font-semibold text-xs hover:opacity-90 transition"
-                    >
-                        {t('dashboard' as TranslationKeys)} →
-                    </button>
-                </div>
             </div>
         </div>
     );
