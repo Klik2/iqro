@@ -1,6 +1,7 @@
 import type { ServerResponse } from 'node:http';
 import {
   handleAdminDevDeleteUser,
+  handleAdminDevGuruNgajiRecords,
   handleAdminDevLogin,
   handleAdminDevMe,
   handleAdminDevRelationships,
@@ -16,9 +17,10 @@ import {
 export default async function handler(req: AccountRequest, res: ServerResponse): Promise<void> {
   try {
     const url = new URL(req.url || '/api/admin-dev', 'http://localhost');
-    const pathParam = url.searchParams.getAll('path').filter(Boolean).join('/');
-    const subPath = pathParam || url.pathname.replace(/^\/api\/admin-dev\/?/, '');
-    const cleanSub = subPath.replace(/^\/+|\/+$/g, '');
+    const subPath =
+      url.searchParams.get('path') ||
+      url.pathname.replace(/^\/api\/admin-dev\/?/, '');
+    const cleanSub = subPath.replace(/\/$/, '');
 
     const roleMatch = /^users\/([^/]+)\/role$/.exec(cleanSub);
     if (roleMatch) {
@@ -63,6 +65,9 @@ export default async function handler(req: AccountRequest, res: ServerResponse):
         return;
       case 'relationships':
         await handleAdminDevRelationships(req, res);
+        return;
+      case 'guru-ngaji':
+        await handleAdminDevGuruNgajiRecords(req, res);
         return;
       default:
         sendAccountJson(res, 404, { error: 'Admin dev route not found.' });
